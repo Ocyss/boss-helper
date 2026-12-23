@@ -17,7 +17,7 @@ const enable = defineModel<boolean>('enable', { required: true })
 </script>
 
 <template>
-  <UFormField v-bind="$attrs" :data-help="helpText" :title="helpText">
+  <UFormField v-bind="$attrs" :data-help="helpText" :title="helpText" class="min-w-0">
     <template #label>
       <UFieldGroup class="flex flex-row gap-1 items-center">
         <UCheckbox v-model="enable" :label size="sm" />
