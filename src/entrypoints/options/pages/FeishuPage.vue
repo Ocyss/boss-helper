@@ -53,6 +53,34 @@ async function createTable() {
     creating.value = false
   }
 }
+function onAppTokenPaste(event: ClipboardEvent) {
+  const text = event.clipboardData?.getData('text').trim()
+  if (!text) return
+  if (/\/wiki\/[A-Za-z0-9_-]+/.test(text)) {
+    event.preventDefault()
+    toast.add({
+      id: 'feishu-wiki-link',
+      title: '暂不支持直接填写知识库（/wiki/）链接',
+      description:
+        '知识库链接中的 token 不是多维表格 App Token，请改用云空间独立多维表格（/base/ 链接）或参考文档获取真实 App Token',
+      color: 'warning',
+    })
+    return
+  }
+  const baseMatch = text.match(/\/base\/([A-Za-z0-9_-]+)/)
+  if (baseMatch?.[1]) {
+    event.preventDefault()
+    config.appToken = baseMatch[1]
+    if (event.target instanceof HTMLInputElement) {
+      event.target.value = baseMatch[1]
+    }
+    toast.add({
+      id: 'feishu-app-token-extracted',
+      title: '已自动从链接提取 App Token',
+      color: 'success',
+    })
+  }
+}
 function gotoCreateApp() {
   window.open('https://open.feishu.cn/app?lang=zh-CN', '_blank')
 }
@@ -121,7 +149,11 @@ function openBatchPermission() {
             class="w-full"
         /></UFormField>
         <UFormField label="App Token"
-          ><UInput v-model.trim="config.appToken" class="w-full"
+          ><UInput
+            v-model.trim="config.appToken"
+            placeholder="支持直接粘贴飞书 /base/ 链接或 App Token"
+            class="w-full"
+            @paste="onAppTokenPaste"
         /></UFormField>
         <UFormField label="Table ID - Boss直聘">
           <UFieldGroup>
@@ -136,7 +168,7 @@ function openBatchPermission() {
         </UFormField>
         <p class="text-sm text-muted text-wrap">
           访问 Token
-          由扩展后台自动获取及刷新，无需填写。应用需开通多维表格读写权限，并拥有目标文档的编辑权限(右上角更多-添加文档应用)。启用后每处理
+          由扩展后台自动获取及刷新，无需填写。应用需开通多维表格读写权限（开通后需在开放平台发布应用版本方可生效），并拥有目标文档的编辑权限(右上角更多-添加文档应用)。启用后每处理
           5 个岗位、暂停或停止时同步岗位及 AI 处理结果。密钥仅保存在本地扩展存储中，请勿分享。
         </p>
         <UButton :loading="saving" @click="save">保存飞书配置</UButton>
