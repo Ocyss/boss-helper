@@ -77,7 +77,7 @@ function apiError(status: number, code: number): Error {
     99991664: '访问凭证无效',
     99991668: '访问凭证无效',
     99991671: '访问凭证已过期',
-    99991672: '访问凭证无效',
+    99991672: '缺少应用权限或权限变更后未发布生效，请在开放平台确认权限并发布应用版本',
     99991679: '缺少应用权限',
     91403: '无多维表格访问权限，请检查应用权限和文档授权',
     1254043: '数据表不存在',
@@ -165,9 +165,9 @@ async function fetchData(args: FeishuFetchArgs, config: FeishuConfig): Promise<u
       body,
     })
     if (response.ok && json.code === 0) return json.data
+    // 99991672 为应用缺少 API 权限（HTTP 400），刷新 tenant_access_token 无法解决，不参与无效凭证重试。
     const invalidToken =
-      response.status === 401 ||
-      [99991663, 99991664, 99991668, 99991671, 99991672].includes(json.code)
+      response.status === 401 || [99991663, 99991664, 99991668, 99991671].includes(json.code)
     if (invalidToken && attempt === 0) {
       if (tokenCache?.token === token) tokenCache = undefined
       continue
