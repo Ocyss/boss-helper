@@ -78,6 +78,11 @@ const cycle = computed(() => {
 onMounted(() => {
   void helper.statistics.updateStatistics()
 })
+
+function percentOf(value: number, total: number) {
+  // 当天还没扫描到岗位时分母为 0，直接除会得到 NaN%
+  return total > 0 ? ((value / total) * 100).toFixed(0) : '0'
+}
 </script>
 
 <template>
@@ -98,21 +103,21 @@ onMounted(() => {
       <div data-help="统计当天岗位过滤的比例,被过滤/总数">
         <div class="text-sm text-gray-500">过滤比例：</div>
         <div class="text-2xl font-semibold">
-          {{ (((todayData.total - todayData.success) / todayData.total) * 100).toFixed(0) }}
+          {{ percentOf(todayData.total - todayData.success, todayData.total) }}
           <span class="text-sm text-gray-400">%</span>
         </div>
       </div>
       <div data-help="统计当天刷到了多少处理过的岗位,重复/总数">
         <div class="text-sm text-gray-500">重复比例：</div>
         <div class="text-2xl font-semibold">
-          {{ ((todayData.repeat / todayData.total) * 100).toFixed(0) }}
+          {{ percentOf(todayData.repeat, todayData.total) }}
           <span class="text-sm text-gray-400">%</span>
         </div>
       </div>
       <div data-help="统计当天岗位中的活跃情况,不活跃/总数">
         <div class="text-sm text-gray-500">活跃比例：</div>
         <div class="text-2xl font-semibold">
-          {{ ((todayData.activityFilter / todayData.total) * 100).toFixed(0) }}
+          {{ percentOf(todayData.activityFilter, todayData.total) }}
           <span class="text-sm text-gray-400">%</span>
         </div>
       </div>
