@@ -533,14 +533,24 @@ export async function useDeliveryWorkflow<C extends HelperContext<C, T, S>, T, S
       await delay(helper.conf.formData.delayDeliveryStarts, isStop)
       const seenJobs = new Set<string>()
       let repeatedJobs = 0
+      let loadedJobs = 0
       while (!isStop()) {
         const jobs = helper.jobList.value.slice()
         if (!jobs.length) break
-        const hasNewJobs = jobs.some((job) => !seenJobs.has(job.key))
-        repeatedJobs = hasNewJobs ? 0 : repeatedJobs + jobs.length
-        for (const job of jobs) seenJobs.add(job.key)
+        // 只看本次翻页新加载的岗位，重复计数才不会被已处理过的整份列表瞬间打满
+        const addedJobs = jobs.slice(loadedJobs)
+        loadedJobs = jobs.length
+        if (!addedJobs.length) break
+        for (const job of addedJobs) {
+          if (seenJobs.has(job.key)) {
+            repeatedJobs++
+            continue
+          }
+          seenJobs.add(job.key)
+          repeatedJobs = 0
+        }
         if (repeatedJobs >= 50) {
-          log.warn('连续遇到至少 50 个重复岗位且没有新岗位，停止翻页')
+          log.warn('连续遇到 50 个重复岗位，停止翻页')
           break
         }
         for (const [index, jobData] of jobs.entries()) {
