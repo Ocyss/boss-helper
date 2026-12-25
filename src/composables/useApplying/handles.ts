@@ -240,7 +240,9 @@ export class TaskRegistry<C extends HelperContext<C, T, S>, T, S = {}> {
         }
         const keyword = normalizeFilterText(x)
         if (!keyword) continue
-        const re = new RegExp(`(?<!(不|无).{0,5})${keyword}(?!系统|软件|工具|服务)`)
+        // 关键词按字面量匹配，转义正则元字符，避免 C++、[急聘] 这类关键词让 RegExp 抛错或误匹配
+        const escaped = keyword.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+        const re = new RegExp(`(?<!(不|无).{0,5})${escaped}(?!系统|软件|工具|服务)`)
         if (content != null && re.test(content)) {
           if (ctx.helper.conf.formData.jobContent.include) {
             return
