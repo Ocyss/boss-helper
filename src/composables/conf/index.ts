@@ -143,10 +143,9 @@ export const useConf = () => {
 
   async function formDataHandler(from: Partial<FormData>) {
     try {
-      for (let i = FROM_VERSION.length - 1; i >= 0; i--) {
-        const [version, fn] = FROM_VERSION[i]!
+      for (const [version, fn] of FROM_VERSION) {
         if ((from?.version ?? '20240401') >= version) {
-          break
+          continue
         }
         from = fn(from)
         from.version = version
