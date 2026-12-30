@@ -500,8 +500,20 @@ export async function useDeliveryWorkflow<C extends HelperContext<C, T, S>, T, S
         }
       }
       void feishuSync.flush()
+      const finalStatus = unref(status)
+      const message =
+        finalStatus === 'error'
+          ? `工作流执行失败：${errorMessage.value}`
+          : finalStatus === 'stop'
+            ? '工作流已停止'
+            : '工作流已结束'
       if (status.value === 'running') status.value = 'pending'
       busy.value = false
+      void helper
+        .notification(message, {
+          toast: { color: finalStatus === 'error' ? 'error' : 'info' },
+        })
+        .catch((error) => logger.error('工作流结束通知失败', error))
     }
   }
   const executeOne = (data: WorkflowData<T, S>, mode: 'delivery') =>
@@ -550,7 +562,7 @@ export async function useDeliveryWorkflow<C extends HelperContext<C, T, S>, T, S
           repeatedJobs = 0
         }
         if (repeatedJobs >= 50) {
-          log.warn('连续遇到 50 个重复岗位，停止翻页')
+          logger.warn('连续遇到 50 个重复岗位，停止翻页')
           break
         }
         for (const [index, jobData] of jobs.entries()) {

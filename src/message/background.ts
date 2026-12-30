@@ -67,7 +67,7 @@ export class BackgroundCounter {
   async notify(args: Browser.notifications.NotificationCreateOptions) {
     await browser.notifications.create({
       type: args.type,
-      iconUrl: args.iconUrl,
+      iconUrl: browser.runtime.getURL('/icons/128.png'),
       title: args.title,
       message: args.message,
     })

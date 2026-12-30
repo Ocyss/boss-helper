@@ -212,8 +212,12 @@ export abstract class HelperContext<C extends HelperContext<C, T, S>, T, S> {
     },
   ) {
     const toast = useToast()
-    if (this.conf.formData.notification.value && document.visibilityState !== 'visible') {
-      await notification(msg, opt?.notification)
+    if (this.conf.formData.notification.value) {
+      try {
+        await notification(msg, opt?.notification)
+      } catch (error) {
+        logger.error('浏览器通知发送失败，请检查浏览器及系统通知权限', error)
+      }
     }
     toast.add({
       ...opt?.toast,

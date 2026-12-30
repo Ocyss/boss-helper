@@ -37,7 +37,15 @@ export default defineConfig({
   outDirTemplate: '{{browser}}-mv{{manifestVersion}}',
   modules: ['@wxt-dev/module-vue'],
   zip: {
-    excludeSources: ['**/.env*'],
+    includeSources: [
+      'src/**',
+      'public/**',
+      'packages/**',
+      'package.json',
+      'tsconfig.json',
+      'wxt.config.ts',
+      'README.md',
+    ],
   },
   // imports: false,
 
