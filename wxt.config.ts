@@ -42,6 +42,7 @@ export default defineConfig({
       'public/**',
       'packages/**',
       'package.json',
+      'bun.lock',
       'tsconfig.json',
       'wxt.config.ts',
       'README.md',

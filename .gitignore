@@ -33,5 +33,7 @@ logapi.zhipin.*.pem
 !/.env.submit.example
 
 .wxt
+/components.d.ts
+/auto-imports.d.ts
 
 /temp
