@@ -1,6 +1,6 @@
 {
-  "version": "0.5.6",
-  "version_description": "支持缓存配置与清理, 修复表格状态筛选失效",
+  "version": "0.5.7",
+  "version_description": "支持工作流结束通知并修复通知图标, 支持筛选标签批量粘贴与飞书链接自动提取 App Token, 修复翻页重复计数提前结束、关键词正则元字符、飞书报错提示及旧版配置迁移顺序问题",
   "store": {
     "chrome": [
       "Chrome Store, 需要魔法，审核速度较慢",
