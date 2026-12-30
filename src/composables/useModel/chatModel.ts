@@ -17,6 +17,7 @@ import type { WorkflowData } from '../useApplying/type'
 import type { HelperContext } from '../useHelper'
 import { createModel } from './providers'
 import type { ModelConf } from './type'
+import { resolveModelTimeout } from './type'
 
 const role = ['system', 'user', 'assistant', 'boss', 'jd', 'filtering', 'greetings'] as const
 type MessageRole = (typeof role)[number]
@@ -119,6 +120,10 @@ export class ChatModel {
     return true
   }
 
+  getTimeout(agentName: MessageRole): number {
+    return resolveModelTimeout(this.agents.get(agentName)?.[1].data)
+  }
+
   async chat(
     agentName: MessageRole,
     data: WorkflowData<any, any>,
@@ -135,7 +140,7 @@ export class ChatModel {
 
     const [agent, modelConf, model] = _agent
 
-    const timeout = modelConf.data?.other?.timeout ?? 60000
+    const timeout = resolveModelTimeout(modelConf.data)
     let messages: ModelMessage[]
 
     if (typeof model.prompt === 'string') {

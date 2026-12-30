@@ -331,12 +331,15 @@ export class TaskRegistry<C extends HelperContext<C, T, S>, T, S = {}> {
       ) {
         throw new HelperConfigError('aiFiltering.model', 'AI筛选模型未配置')
       }
-      return async (ctx, data) => {
-        const content = await ctx.helper.chatModel.chat('filtering', data).then((r) => r.text)
-        const { message, rating } = parseFiltering(content)
-        if (rating < (ctx.helper.conf.formData.aiFiltering.score ?? 10)) {
-          return taskResult.skip(message)
-        }
+      return {
+        timeout: Math.max(120_000, ctx.helper.chatModel.getTimeout('filtering') + 30_000),
+        fn: async (ctx, data) => {
+          const content = await ctx.helper.chatModel.chat('filtering', data).then((r) => r.text)
+          const { message, rating } = parseFiltering(content)
+          if (rating < (ctx.helper.conf.formData.aiFiltering.score ?? 10)) {
+            return taskResult.skip(message)
+          }
+        },
       }
     },
     {
@@ -431,19 +434,22 @@ export class TaskRegistry<C extends HelperContext<C, T, S>, T, S = {}> {
       ) {
         throw new HelperConfigError('aiGreeting.model', 'AI招呼模型未配置')
       }
-      return async (ctx, data) => {
-        delete data.state.aiGreeting
-        const content = await ctx.helper.chatModel.chat('greetings', data).then((r) => r.text)
-        data.state.aiGreeting = parseGreeting(
-          content,
-          ctx.helper.conf.formData.aiGreeting.json === true,
-        )
-        if (data.state.aiGreeting.error?.trim()) {
-          return {
-            ...taskResult.skip(data.state.aiGreeting.error),
-            msg: 'AI招呼语过滤',
+      return {
+        timeout: Math.max(120_000, ctx.helper.chatModel.getTimeout('greetings') + 30_000),
+        fn: async (ctx, data) => {
+          delete data.state.aiGreeting
+          const content = await ctx.helper.chatModel.chat('greetings', data).then((r) => r.text)
+          data.state.aiGreeting = parseGreeting(
+            content,
+            ctx.helper.conf.formData.aiGreeting.json === true,
+          )
+          if (data.state.aiGreeting.error?.trim()) {
+            return {
+              ...taskResult.skip(data.state.aiGreeting.error),
+              msg: 'AI招呼语过滤',
+            }
           }
-        }
+        },
       }
     },
     { label: 'AI招呼语生成', state: 'ai', stateMsg: '生成招呼语中' },

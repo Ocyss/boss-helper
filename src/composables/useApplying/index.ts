@@ -126,6 +126,9 @@ export async function useDeliveryWorkflow<C extends HelperContext<C, T, S>, T, S
           _resolvedHandlers.set(task.id, result)
         } else {
           _resolvedHandlers.set(task.id, result.fn)
+          if (result.timeout !== undefined && task.timeout === undefined) {
+            task.timeout = result.timeout
+          }
           if (result.before) task.before = [...task.before, ...result.before]
           if (result.after) task.after = [...task.after, ...result.after]
           if (result.onEnd) {

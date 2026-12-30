@@ -87,6 +87,7 @@ export type TaskHandler<C extends HelperContext<C, T, S>, T, S> =
   | ((ctx: TaskContext<C, T, S>) => Handler<C, T, S> | void)
   | ((ctx: TaskContext<C, T, S>) => {
       fn: Handler<C, T, S>
+      timeout?: number
       before?: Handler<C, T, S>[]
       after?: Handler<C, T, S>[]
       onEnd?: (ctx: TaskContext<C, T, S>) => void | Promise<void>
@@ -94,6 +95,7 @@ export type TaskHandler<C extends HelperContext<C, T, S>, T, S> =
     } | void)
   | ((ctx: TaskContext<C, T, S>) => Promise<{
       fn: Handler<C, T, S>
+      timeout?: number
       before?: Handler<C, T, S>[]
       after?: Handler<C, T, S>[]
       onEnd?: (ctx: TaskContext<C, T, S>) => void | Promise<void>

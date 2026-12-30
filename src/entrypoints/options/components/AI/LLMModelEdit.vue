@@ -1,8 +1,9 @@
 <script lang="ts" setup>
 import { streamText } from 'ai'
-import { reactive, ref } from 'vue'
+import { reactive, ref, watch } from 'vue'
 
 import type { ModelConf, ModelConfData } from '@/composables/useModel'
+import { resolveModelTimeout } from '@/composables/useModel'
 import { createModel } from '@/composables/useModel/providers'
 import { jsonClone } from '@/utils/deepmerge'
 import { logger } from '@/utils/logger'
@@ -44,6 +45,15 @@ const llmFormData = reactive<ModelConfData>(
 
 const testIn = ref('')
 const testOut = ref('')
+const testing = ref(false)
+let testAbortController: AbortController | null = null
+
+watch(testShow, (open) => {
+  if (!open) {
+    testAbortController?.abort()
+    testAbortController = null
+  }
+})
 
 const testExample = {
   Json: [
@@ -100,18 +110,23 @@ interface UserInfo {
 }
 
 async function test() {
-  if (!validate()) return
+  if (testing.value || !validate()) return
   const data: ModelConf = jsonClone(props.model || { name: '', key: '' })
   data.name = createName.value
   data.data = jsonClone(llmFormData) as ModelConf['data'] & {}
 
   const model = createModel(data.data)
+  const controller = new AbortController()
+  testAbortController = controller
+  testing.value = true
 
   const span = logger.span('LLMTest')
   try {
     const result = streamText({
       model: model,
       prompt: testIn.value,
+      timeout: resolveModelTimeout(data.data),
+      abortSignal: controller.signal,
     })
     testOut.value = ''
     for await (const part of result.stream) {
@@ -127,6 +142,7 @@ async function test() {
       }
     }
   } catch (err) {
+    if (controller.signal.aborted) return
     const errMsg = errorHandle(err)
     logger.error('TestAIModelError', err)
     toast.add({
@@ -134,9 +150,13 @@ async function test() {
       color: 'error',
     })
     testOut.value += `\n\nerror: ${errMsg}`
+  } finally {
+    if (testAbortController === controller) {
+      testAbortController = null
+    }
+    testing.value = false
+    span.end()
   }
-
-  span.end()
 }
 
 function validate() {
@@ -226,7 +246,7 @@ function create() {
     <template #footer>
       <div class="flex justify-end gap-2">
         <UButton color="neutral" variant="outline" @click="testShow = false"> 返回 </UButton>
-        <UButton @click="test"> 请求 </UButton>
+        <UButton :loading="testing" @click="test"> 请求 </UButton>
       </div>
     </template>
   </USlideover>

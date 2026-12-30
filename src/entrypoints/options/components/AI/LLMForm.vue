@@ -15,11 +15,18 @@ const protocolHelp = computed(
       'anthropic-messages': '使用 Anthropic Messages 接口，适用于 Claude 或支持该协议的代理。',
     })[formData.value.protocol],
 )
+const allowedAdvancedKeys = new Set(['headers', 'body', 'timeout'])
+
 const advancedError = computed(() => {
+  const raw = advancedJson.value.trim()
+  if (!raw) return false
   try {
-    const value = JSON.parse(advancedJson.value)
+    const value = JSON.parse(raw)
     if (!value || typeof value !== 'object' || Array.isArray(value))
       return '请输入 JSON 对象，例如 {}。'
+    const unknownKey = Object.keys(value).find((key) => !allowedAdvancedKeys.has(key))
+    if (unknownKey)
+      return `不支持顶层字段 "${unknownKey}"，仅支持 headers、body、timeout（模型参数请放在 body 内）。`
     for (const key of ['headers', 'body']) {
       if (
         value[key] !== undefined &&
@@ -29,6 +36,11 @@ const advancedError = computed(() => {
     }
     if (value.headers && Object.values(value.headers).some((v) => typeof v !== 'string'))
       return 'headers 的值必须是字符串。'
+    if (
+      value.timeout !== undefined &&
+      (typeof value.timeout !== 'number' || !Number.isFinite(value.timeout) || value.timeout <= 0)
+    )
+      return 'timeout 必须是大于 0 的数字（单位：毫秒）。'
     return false
   } catch {
     return 'JSON 格式无效，请检查引号、逗号和括号。'
@@ -37,7 +49,8 @@ const advancedError = computed(() => {
 
 function validate() {
   if (advancedError.value) return false
-  formData.value.advanced = JSON.parse(advancedJson.value) as ModelAdvanced
+  const raw = advancedJson.value.trim()
+  formData.value.advanced = (raw ? JSON.parse(raw) : {}) as ModelAdvanced
   return true
 }
 
@@ -108,7 +121,7 @@ const parentElement = useTemplateRef('parentElement')
     <USeparator />
     <UFormField
       label="高级配置（可选）"
-      description="默认 {}。headers 与 body 会深度合并到最终请求，同名值以这里为准，数组整体替换。"
+      description="默认 {}。headers 与 body 会深度合并到最终请求，同名值以这里为准，数组整体替换；timeout 覆盖请求超时时间（毫秒，默认 60000）。"
       :error="advancedError"
       orientation="vertical"
     >
@@ -122,7 +135,7 @@ const parentElement = useTemplateRef('parentElement')
         :ui="{ base: 'font-mono' }"
       />
       <p class="mt-2 text-xs text-muted">
-        示例：{"headers":{"X-Custom-Header":"value"},"body":{"temperature":0.7}}
+        示例：{"timeout":120000,"headers":{"X-Custom-Header":"value"},"body":{"temperature":0.7}}
       </p>
     </UFormField>
   </div>

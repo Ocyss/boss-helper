@@ -14,7 +14,11 @@ function headersToObject(headers?: HeadersInit): Record<string, string> | undefi
  * Response bodies are returned as serializable bytes across extension message
  * boundaries, then exposed to providers as a normal Response stream.
  */
-export function backgroundFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
+export function backgroundFetch(
+  input: RequestInfo | URL,
+  init?: RequestInit,
+  timeout?: number,
+): Promise<Response> {
   const requestId = `bgfetch-${Date.now()}-${seq++}`
 
   let url: string
@@ -46,6 +50,7 @@ export function backgroundFetch(input: RequestInfo | URL, init?: RequestInit): P
     .fetchStream({
       requestId,
       url,
+      timeout,
       init: {
         method: mergedInit?.method,
         headers: headersToObject(mergedInit?.headers),

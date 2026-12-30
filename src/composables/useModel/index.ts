@@ -21,6 +21,7 @@ export function migrateModelConfig<T extends ModelConf>(config: T): T {
   return { ...config, data }
 }
 
+export { DEFAULT_MODEL_TIMEOUT, resolveModelTimeout } from './type'
 export type { ModelConf, ModelConfData, ModelProtocol, ModelAdvanced } from './type'
 
 const modelData = ref<ModelConf[]>([])

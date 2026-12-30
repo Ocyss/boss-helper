@@ -88,6 +88,7 @@ export class BackgroundCounter {
   async fetchStream(args: {
     requestId: string
     url: string
+    timeout?: number
     init: {
       method?: string
       headers?: Record<string, string>
@@ -98,11 +99,12 @@ export class BackgroundCounter {
   }) {
     const controller = new AbortController()
     fetchControllers.set(args.requestId, controller)
+    const fallbackTimeout = Math.max(120_000, (args.timeout ?? 0) + 15_000)
     try {
       const res = await fetch(args.url, {
         ...args.init,
-        // 兜底超时: 防止请求挂起导致调用方 Promise 永不 settle
-        signal: AbortSignal.any([controller.signal, AbortSignal.timeout(120_000)]),
+        // 兜底超时: 防止请求挂起导致调用方 Promise 永不 settle，同时不早于模型自定义超时
+        signal: AbortSignal.any([controller.signal, AbortSignal.timeout(fallbackTimeout)]),
       })
       const body = await res.arrayBuffer()
       return {
