@@ -55,10 +55,14 @@ export class HelperCache {
   }
 
   /**
-   * 判断 id 是否在集合中
+   * 判断 id 是否在集合中。expire（毫秒）> 0 时读时检查过期，
+   * 与 save 的清理边界一致（time < Date.now() - expire 视为过期），
+   * 避免过期记录在下一次 save 之前一直命中。
    */
-  async has(key: string, id: string): Promise<boolean> {
-    return (await this.load(this.slotKey(key))).has(id)
+  async has(key: string, id: string, expire = 0): Promise<boolean> {
+    const time = (await this.load(this.slotKey(key))).get(id)
+    if (time === undefined) return false
+    return expire <= 0 || time >= Date.now() - expire
   }
 
   /**

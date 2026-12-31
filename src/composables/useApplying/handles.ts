@@ -84,7 +84,14 @@ export class TaskRegistry<C extends HelperContext<C, T, S>, T, S = {}> {
       return {
         fn: async (_, { jobData: data }) => {
           const id = data.companyId ?? data.brand.name
-          if (id && (await ctx.helper.cache.has(sameCompanyKey, `${ctx.helper.key}:${id}`))) {
+          if (
+            id &&
+            (await ctx.helper.cache.has(
+              sameCompanyKey,
+              `${ctx.helper.key}:${id}`,
+              ctx.helper.conf.formData.sameCompanyFilter.expire,
+            ))
+          ) {
             ctx.helper.statistics.todayData.value.repeat++
             return { ...taskResult.skip('相同公司已投递'), isCache: true }
           }
@@ -114,7 +121,14 @@ export class TaskRegistry<C extends HelperContext<C, T, S>, T, S = {}> {
       return {
         fn: async (_, { jobData: data }) => {
           const id = data.hrId ?? data.boss.name
-          if (id && (await ctx.helper.cache.has(sameHrKey, `${ctx.helper.key}:${id}`))) {
+          if (
+            id &&
+            (await ctx.helper.cache.has(
+              sameHrKey,
+              `${ctx.helper.key}:${id}`,
+              ctx.helper.conf.formData.sameHrFilter.expire,
+            ))
+          ) {
             ctx.helper.statistics.todayData.value.repeat++
             return { ...taskResult.skip('相同hr已投递'), isCache: true }
           }
