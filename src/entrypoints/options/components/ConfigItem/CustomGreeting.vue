@@ -117,7 +117,7 @@ async function advancedGreetinSave(close: () => void) {
         v-model="conf.formData.customGreeting.enable"
       />
       <UCheckbox
-        v-if="conf.configLevel.expert"
+        v-if="conf.configLevel.advanced"
         label="招呼语变量"
         data-help="使用mitem模板引擎来对招呼语进行渲染;"
         v-model="conf.formData.greetingVariable.value"
@@ -246,7 +246,7 @@ async function advancedGreetinSave(close: () => void) {
         />
       </template>
     </UModal>
-    <p class="text-sm text-muted" v-if="conf.configLevel.expert">
+    <p class="text-sm text-muted" v-if="conf.configLevel.advanced">
       开启「招呼语变量」后可使用变量渲染招呼语，详见
       <ULink
         to="https://github.com/ocyss/boss-helper/blob/main/TEMPLATE_VARIABLES.md"

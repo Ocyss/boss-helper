@@ -13,10 +13,9 @@ const sections = computed(() => schema.value[1].filter((item) => item !== false)
 
 const configLevelHelp = '为不同人群展示不同的配置项, 减少上手难度跟配置过多而产生的恐惧'
 const configLevelOptions = [
-  { value: 'beginner', label: '新手' },
-  { value: 'intermediate', label: '初学者' },
-  { value: 'advanced', label: '中级' },
-  { value: 'expert', label: '高级' },
+  { value: 'beginner', label: '基础' },
+  { value: 'intermediate', label: '进阶' },
+  { value: 'advanced', label: '高级' },
 ]
 </script>
 
@@ -40,9 +39,8 @@ const configLevelOptions = [
           </span>
 
           <UFormField
-            v-if="conf.configLevel.intermediate"
-            label="投递数量"
-            data-help="达到设定的投递数量后自动暂停。请结合平台限制设置。"
+            label="投递/筛选上限"
+            data-help="达到设定的数量上限后自动暂停（投递模式按今日已投递数，仅筛选/仅生成模式按待投递/待发送数量）。请结合平台限制设置。"
           >
             <UInputNumber
               v-model="conf.formData.deliveryLimit.value"

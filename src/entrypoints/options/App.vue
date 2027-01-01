@@ -8,6 +8,7 @@ import { useConfigSections } from '@/composables/conf/sections'
 import { HelperKey } from '@/composables/useHelper'
 import type { HelperContext } from '@/composables/useHelper'
 import { useModel, ChatModel } from '@/composables/useModel'
+import { usePrompts } from '@/composables/usePrompts'
 import { counter } from '@/message'
 import { exportJson } from '@/utils/jsonImportExport'
 
@@ -37,6 +38,7 @@ useResizeObserver(header, () => {
 const toast = useToast()
 const conf = useConf()
 const model = useModel()
+const prompts = usePrompts()
 const schema = useConfigSections()
 const sections = computed(() => schema.value[1].filter((item) => item !== false))
 const helpText = ref('悬浮或聚焦配置项，即可在这里查看说明。')
@@ -70,16 +72,17 @@ const busy = ref(false)
 const error = ref('')
 const baseline = ref('')
 const modelBaseline = ref('')
-const aiEditor = ref<InstanceType<typeof AIPage>>()
+const promptBaseline = ref('')
 const revision = ref(0)
 const snapshot = () => JSON.stringify(conf.formData)
-const modelSnapshot = () => JSON.stringify(model.modelData.value)
+const modelSnapshot = () => JSON.stringify(model.providers.value)
+const promptSnapshot = () => JSON.stringify(prompts.promptStore)
 const dirty = computed(
   () =>
     ready.value &&
     (snapshot() !== baseline.value ||
       modelSnapshot() !== modelBaseline.value ||
-      aiEditor.value?.isDirty),
+      promptSnapshot() !== promptBaseline.value),
 )
 
 // Configuration components expect a helper, but options has no website session or jobs.
@@ -91,6 +94,7 @@ const context = {
   jobList: ref([]),
   jobMaps: new Map(),
   models: model,
+  prompts,
   onJobCardClick: async () => {},
 } as unknown as HelperContext<any, unknown, unknown>
 context.chatModel = new ChatModel(context)
@@ -99,6 +103,7 @@ provide(HelperKey, context)
 function markClean() {
   baseline.value = snapshot()
   modelBaseline.value = modelSnapshot()
+  promptBaseline.value = promptSnapshot()
 }
 function allowDiscard() {
   return (
@@ -119,24 +124,42 @@ async function run(action: () => Promise<void> | void) {
 }
 
 async function initialize() {
-  await Promise.all([initPresets(), conf.confInit(), model.initModel()])
+  model.clearRenames()
+  await Promise.all([initPresets(), model.initModel(), prompts.initPrompts()])
+  await conf.confInit()
   ready.value = true
   markClean()
 }
 
 async function save() {
   await run(async () => {
-    if ((await aiEditor.value?.save({ silent: true })) === false) return
+    const missingModelTasks: string[] = []
+    if (conf.formData.aiGreeting.enable && !model.resolveModel(conf.formData.aiGreeting.model)) {
+      missingModelTasks.push('AI 招呼语')
+    }
+    if (conf.formData.aiFiltering.enable && !model.resolveModel(conf.formData.aiFiltering.model)) {
+      missingModelTasks.push('AI 岗位筛选')
+    }
+
+    await conf.rewriteModelRefsAcrossPresets(model.consumeRenames())
     const saved = snapshot()
     const savedModels = modelSnapshot()
-    await conf.confSaving({ silent: true })
-    await model.saveModel({ silent: true })
+    const savedPrompts = promptSnapshot()
+    await Promise.all([
+      conf.confSaving({ silent: true }),
+      model.saveModel({ silent: true }),
+      prompts.savePrompts({ silent: true }),
+    ])
     baseline.value = saved
     modelBaseline.value = savedModels
+    promptBaseline.value = savedPrompts
+
     toast.add({
-      title: '配置与模型已保存',
-      color: 'success',
-      description: '回到投递页面记得手动刷新, 避免配置不同步',
+      title: '配置、供应商与 Prompt 已保存',
+      color: missingModelTasks.length ? 'warning' : 'success',
+      description: missingModelTasks.length
+        ? `${missingModelTasks.join('、')}已启用但未选择有效模型，请检查模型选择。`
+        : '回到投递页面记得手动刷新, 避免配置不同步',
     })
   })
 }
@@ -152,7 +175,7 @@ async function switchPreset(value: string) {
   if (value === conf.formDataPreset.value || !allowDiscard()) return
   await run(async () => {
     await conf.switchPreset(value)
-    await model.initModel()
+    await Promise.all([model.initModel(), prompts.initPrompts()])
     markClean()
     revision.value++
   })
@@ -164,7 +187,7 @@ async function manage(action: () => Promise<unknown> | unknown, reload = true) {
     if (reload) await initialize()
     await action()
     if (reload) await initialize()
-    else await model.initModel()
+    else await Promise.all([model.initModel(), prompts.initPrompts()])
     markClean()
     revision.value++
   })
@@ -267,7 +290,7 @@ onBeforeUnmount(() => window.removeEventListener('beforeunload', beforeUnload))
               @click="page = 'ai'"
             />
             <UButton
-              label="AI 模型配置"
+              label="AI 供应商"
               icon="i-lucide-server"
               :variant="page === 'providers' ? 'soft' : 'ghost'"
               @click="page = 'providers'"
@@ -314,7 +337,7 @@ onBeforeUnmount(() => window.removeEventListener('beforeunload', beforeUnload))
             />
             <GeneralPage v-show="page === 'general'" :busy="busy" />
             <CachePage v-if="page === 'cache'" />
-            <AIPage v-show="page === 'ai'" ref="aiEditor" />
+            <AIPage v-show="page === 'ai'" />
             <ProvidersPage v-show="page === 'providers'" />
             <FeishuPage v-show="page === 'feishu'" />
           </div>

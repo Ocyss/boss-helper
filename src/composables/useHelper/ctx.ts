@@ -9,8 +9,8 @@ import { useAccounts } from '@/composables/useAccounts'
 import type { DeliveryWorkflow } from '@/composables/useApplying'
 import type { BossHelperError } from '@/composables/useApplying/deliverError'
 import type { TaskResult, WorkflowData } from '@/composables/useApplying/type'
-import { useModel } from '@/composables/useModel'
-import { ChatModel } from '@/composables/useModel'
+import { useModel, ChatModel } from '@/composables/useModel'
+import { usePrompts } from '@/composables/usePrompts'
 import type { FormDataInput } from '@/types/formData'
 
 import { HelperCache } from './cache'
@@ -26,6 +26,7 @@ export abstract class HelperContext<C extends HelperContext<C, T, S>, T, S> {
   conf: ReturnType<typeof useConf>
   accounts: ReturnType<typeof useAccounts>
   models: ReturnType<typeof useModel>
+  prompts: ReturnType<typeof usePrompts>
   statistics: ReturnType<typeof useStatistics>
 
   chatModel: ChatModel
@@ -51,6 +52,7 @@ export abstract class HelperContext<C extends HelperContext<C, T, S>, T, S> {
     this.conf = useConf()
     this.accounts = useAccounts()
     this.models = useModel()
+    this.prompts = usePrompts()
     this.statistics = useStatistics()
     this.currentJob = ref(null)
     this._logs = ref([])
@@ -176,6 +178,10 @@ export abstract class HelperContext<C extends HelperContext<C, T, S>, T, S> {
   }
   abstract get key(): string
   abstract get label(): string
+  /** 默认公司头像黑名单，各平台可按需覆写扩展 */
+  defaultCompanyAvatarBlacklist: ReadonlyArray<string | RegExp> = []
+  /** 默认HR头像黑名单，各平台可按需覆写扩展 */
+  defaultHrAvatarBlacklist: ReadonlyArray<string | RegExp> = []
 
   initNetConf() {
     void initNetConf().then((data) => {

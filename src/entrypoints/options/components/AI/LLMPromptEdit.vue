@@ -1,5 +1,5 @@
 <script lang="ts" setup>
-import type { SelectMenuItem, TableColumn } from '@nuxt/ui'
+import type { TableColumn } from '@nuxt/ui'
 import UBadge from '@nuxt/ui/components/Badge.vue'
 import UButton from '@nuxt/ui/components/Button.vue'
 import UCheckbox from '@nuxt/ui/components/Checkbox.vue'
@@ -8,12 +8,19 @@ import { useResizeObserver, useSessionStorage } from '@vueuse/core'
 import { computed, h, nextTick, reactive, ref, watch } from 'vue'
 
 import JobCard from '@/components/JobCard.vue'
-import { defaultFormData, useConf } from '@/composables/conf'
+import { useConf } from '@/composables/conf'
 import { parseFiltering, parseGreeting } from '@/composables/useApplying/utils'
 import type { GreetingResult } from '@/composables/useApplying/utils'
 import { useHelper } from '@/composables/useHelper'
 import type { JobData } from '@/composables/useHelper'
 import { useModel } from '@/composables/useModel'
+import {
+  createExamplePrompt,
+  DEFAULT_PROMPT_ID,
+  GREETING_JSON_TEMPLATE,
+  usePrompts,
+} from '@/composables/usePrompts'
+import type { AiPromptKind } from '@/composables/usePrompts'
 import { counter } from '@/message'
 import type { Prompt } from '@/types/formData'
 import { logger } from '@/utils/logger'
@@ -23,73 +30,95 @@ import GreetingImages from './GreetingImages.vue'
 const PROMPT_TEST_JOBS_KEY = 'local:prompt-test-jobs'
 
 const props = defineProps<{
-  data: 'aiGreeting' | 'aiFiltering' | 'aiReply'
+  data: AiPromptKind
 }>()
+
 const toast = useToast()
 const helper = useHelper()
 const conf = useConf()
 const model = useModel()
-const currentModel = ref(conf.formData[props.data].model)
-const modelItems = computed(() => model.modelData.value.map((v) => v as SelectMenuItem))
+const prompts = usePrompts()
 
-const score = ref(props.data === 'aiFiltering' ? (conf.formData[props.data].score ?? 10) : 10)
+const aiConf = computed(() => conf.formData[props.data])
+const presetList = computed(() => prompts.promptStore[props.data])
+const presetItems = computed(() => presetList.value.map((p) => ({ label: p.name, value: p.id })))
+const activePreset = computed(() => prompts.getPreset(props.data, aiConf.value.promptId))
+const greetingPreset = computed(() =>
+  props.data === 'aiGreeting' ? prompts.getGreetingPrompt(aiConf.value.promptId) : null,
+)
+const filteringPreset = computed(() =>
+  props.data === 'aiFiltering' ? prompts.getFilteringPrompt(aiConf.value.promptId) : null,
+)
 
-const greetingJson = ref(props.data === 'aiGreeting' && !!conf.formData.aiGreeting.json)
-const beforeImages = ref<string[]>([...(conf.formData.aiGreeting.beforeImages ?? [])])
-const afterImages = ref<string[]>([...(conf.formData.aiGreeting.afterImages ?? [])])
-const greetingJsonTemplate = `interface GreetingResult {
-  greeting: string // 要发送的招呼语；拒绝发送时可省略
-  reason?: string // 生成或拒绝的原因，可选
-  abilities?: string[] // 分析出的能力列表，可选
-  error?: string // 非空时拒绝发送，停止当前岗位投递及后续处理
-}`
+const beforeImages = computed({
+  get: () => greetingPreset.value?.beforeImages ?? [],
+  set: (v: string[]) => {
+    if (greetingPreset.value) greetingPreset.value.beforeImages = v
+  },
+})
+const afterImages = computed({
+  get: () => greetingPreset.value?.afterImages ?? [],
+  set: (v: string[]) => {
+    if (greetingPreset.value) greetingPreset.value.afterImages = v
+  },
+})
 
-function toggleGreetingJson(value: boolean) {
-  const warning = value
-    ? '启用 JSON 模式后，必须调整 prompt，让 AI 按下方 TypeScript 模板输出 JSON 对象'
-    : '关闭 JSON 模式后，必须调整 prompt，让 AI 只输出纯文本招呼语，避免将 JSON 内容直接发送给 HR'
-  if (window.confirm(warning)) greetingJson.value = value
-}
+const hasModels = computed(() => model.modelMap.value.size > 0)
+const modelInvalid = computed(
+  () => Boolean(aiConf.value.model) && !model.resolveModel(aiConf.value.model),
+)
 
 const role = ['system', 'user', 'assistant']
 
-const message = ref<Prompt>(jsonClone(conf.formData[props.data].prompt))
-
-function draftSnapshot() {
-  return {
-    model: currentModel.value,
-    prompt: jsonClone(message.value),
-    ...(props.data === 'aiFiltering' ? { score: score.value } : {}),
-    ...(props.data === 'aiGreeting'
-      ? {
-          json: greetingJson.value,
-          beforeImages: [...beforeImages.value],
-          afterImages: [...afterImages.value],
-        }
-      : {}),
-  }
+function toggleGreetingJson(value: boolean) {
+  if (!greetingPreset.value) return
+  const warning = value
+    ? '启用 JSON 模式后，必须调整 prompt，让 AI 按下方 TypeScript 模板输出 JSON 对象'
+    : '关闭 JSON 模式后，必须调整 prompt，让 AI 只输出纯文本招呼语，避免将 JSON 内容直接发送给 HR'
+  if (window.confirm(warning)) greetingPreset.value.json = value
 }
 
-const savedSnapshot = ref(JSON.stringify(draftSnapshot()))
-const isDirty = computed(() => JSON.stringify(draftSnapshot()) !== savedSnapshot.value)
-
-defineExpose({ save: savePrompt, isDirty })
-
 function inputExample(json = false) {
-  message.value = jsonClone(defaultFormData[props.data].prompt)
-  if (props.data === 'aiGreeting' && json) {
-    message.value[0]!.content += `\n\n## 输出格式（覆盖前面的 outputformat）\n仅输出 JSON 对象，不要 Markdown 或其他文字，字段遵循：\n${greetingJsonTemplate}\n成功示例：{"greeting":"您好，我具备相关开发经验，希望进一步交流。","reason":"岗位与求职者经历匹配","abilities":["TypeScript","Vue"]}\n拒绝示例：{"error":"岗位要求与求职者经历不符","reason":"缺少岗位必需的能力"}\n只根据真实求职者信息分析，不能虚构能力。成功时省略 error；不适合投递时返回非空 error。`
-  }
+  activePreset.value.prompt = createExamplePrompt(props.data, json)
 }
 
 function removeMessage(item: Prompt[number]) {
-  message.value = message.value.filter((v) => v !== item)
+  activePreset.value.prompt = activePreset.value.prompt.filter((v) => v !== item)
 }
 
 function addMessage() {
-  message.value.push({ role: 'user', content: '' })
+  activePreset.value.prompt.push({ role: 'user', content: '' })
 }
 
+// --- Prompt preset CRUD ---
+function createPromptPreset() {
+  const name = window.prompt('新 Prompt 预设名称')?.trim()
+  if (!name) return
+  const created = prompts.createPreset(props.data, name)
+  aiConf.value.promptId = created.id
+}
+
+function duplicatePromptPreset() {
+  const cloned = prompts.duplicatePreset(props.data, activePreset.value.id)
+  aiConf.value.promptId = cloned.id
+}
+
+function renamePromptPreset() {
+  const name = window.prompt('重命名 Prompt 预设', activePreset.value.name)?.trim()
+  if (!name) return
+  prompts.renamePreset(props.data, activePreset.value.id, name)
+}
+
+function deletePromptPreset() {
+  const target = activePreset.value
+  if (target.id === DEFAULT_PROMPT_ID || presetList.value.length <= 1) return
+  if (!window.confirm(`确定删除 Prompt 预设“${target.name}”？`)) return
+  if (prompts.deletePreset(props.data, target.id)) {
+    aiConf.value.promptId = DEFAULT_PROMPT_ID
+  }
+}
+
+// --- Prompt test slideover ---
 const testDialog = ref(false)
 
 interface TestData {
@@ -131,6 +160,8 @@ function removeTestResult(jobKey: string, result: TestContent) {
   results.splice(index, 1)
   if (!results.length) delete testDataContent.value[jobKey]
 }
+
+const testModelRef = useTemplateRef('testModel')
 
 const testTableColumns: TableColumn<TestData>[] = [
   {
@@ -247,27 +278,25 @@ async function testJob() {
     testJobStop.value = true
     return
   }
-  const md = model.modelData.value.find((v) => currentModel.value === v.key)
-  if (!currentModel.value || !md) {
+  const selectedModel = aiConf.value.model
+  if (!selectedModel || !model.resolveModel(selectedModel)) {
     toast.add({
-      title: '请先在提示词编辑区选择模型',
+      title: '请先在提示词编辑区选择有效模型',
       color: 'warning',
     })
     return
   }
   testJobLoading.value = true
   testJobStop.value = false
+  const isGreetingJson = props.data === 'aiGreeting' && greetingPreset.value?.json === true
   try {
     if (
       !helper.chatModel.createAgent(
-        {
-          prompt: message.value,
-          model: currentModel.value,
-          enable: true,
-        },
+        selectedModel,
+        activePreset.value.prompt,
         props.data === 'aiFiltering' ? 'filtering' : 'greetings',
         {
-          json: props.data === 'aiFiltering' || (props.data === 'aiGreeting' && greetingJson.value),
+          json: props.data === 'aiFiltering' || isGreetingJson,
         },
       )
     ) {
@@ -282,9 +311,7 @@ async function testJob() {
       return
     }
     const handle = async (item: TestData) => {
-      if (testJobStop.value) {
-        return
-      }
+      if (testJobStop.value) return
       item.loading = true
       testExpanded.value = { ...testExpanded.value, [item.key]: true }
       const result = reactive<TestContent>({
@@ -311,7 +338,7 @@ async function testJob() {
           content[0] = message ?? content[0]
         }
         result.reasoning_content = content[1]
-        if (props.data === 'aiGreeting' && greetingJson.value) {
+        if (isGreetingJson) {
           result.greeting = parseGreeting(content[0])
           content[0] = ''
         }
@@ -323,10 +350,7 @@ async function testJob() {
         const errMsg = errorHandle(err)
         result.error = errMsg
         logger.error('TestJobError', err)
-        toast.add({
-          title: errMsg,
-          color: 'error',
-        })
+        toast.add({ title: errMsg, color: 'error' })
       } finally {
         item.loading = false
       }
@@ -338,45 +362,16 @@ async function testJob() {
     }
   } catch (err: any) {
     logger.error('TestJobError', err)
-    toast.add({
-      title: err.message,
-      color: 'error',
-    })
+    toast.add({ title: err.message, color: 'error' })
   } finally {
     testJobLoading.value = false
     testJobStop.value = true
   }
 }
 
-async function savePrompt(options?: { silent?: boolean } | Event): Promise<boolean> {
-  if (!model.modelData.value.some((item) => item.key === currentModel.value)) {
-    toast.add({
-      title: '请先选择有效模型；没有模型时请先在提供商管理中创建并保存',
-      color: 'warning',
-    })
-    return false
-  }
-  const draft = draftSnapshot()
-  conf.formData[props.data].model = draft.model
-  conf.formData[props.data].prompt = draft.prompt
-
-  if (props.data === 'aiFiltering') {
-    conf.formData[props.data].score = draft.score!
-  }
-  if (props.data === 'aiGreeting') {
-    conf.formData.aiGreeting.json = greetingJson.value
-    conf.formData.aiGreeting.beforeImages = draft.beforeImages!
-    conf.formData.aiGreeting.afterImages = draft.afterImages!
-  }
-  await conf.confSaving(options)
-  savedSnapshot.value = JSON.stringify(draft)
-  return true
-}
-
 const messageList = ref<HTMLElement>()
 const messageInputs = ref<Array<{ autoResize: () => void }>>([])
 let lastMessageWidth = 0
-// Hidden panels have no measurable scrollHeight; recalculate when shown or resized.
 useResizeObserver(messageList, ([entry]) => {
   const width = entry?.contentRect.width ?? 0
   if (width === lastMessageWidth) return
@@ -387,105 +382,177 @@ useResizeObserver(messageList, ([entry]) => {
     })
   }
 })
-
-const promptModelRef = useTemplateRef('promptModel')
-const testModelRef = useTemplateRef('testModel')
 </script>
 
 <template>
   <section class="flex min-w-0 flex-col gap-4">
-    <div class="flex min-w-0 flex-col gap-4">
-      <div v-if="data === 'aiFiltering'">
-        <UFormField label="过滤分数">
-          <UInputNumber v-model="score" :min="-100" :max="100" size="sm" placeholder="请输入分数" />
-        </UFormField>
-      </div>
-      <UFormField v-if="data === 'aiGreeting'" label="JSON 模式">
-        <USwitch :model-value="greetingJson" @update:model-value="toggleGreetingJson" />
+    <!-- Prompt 预设选择器 & 模型选择器 -->
+    <div
+      class="flex flex-wrap items-end justify-between gap-3 rounded-lg border border-default bg-elevated/40 p-3"
+    >
+      <UFormField label="Prompt 预设（跟随当前配置预设/账号自动切换）" class="min-w-60 flex-1">
+        <div class="flex flex-wrap items-center gap-2">
+          <USelect
+            v-model="aiConf.promptId"
+            :items="presetItems"
+            value-key="value"
+            label-key="label"
+            class="min-w-44 flex-1"
+          />
+          <UFieldGroup size="sm">
+            <UButton
+              color="neutral"
+              variant="outline"
+              icon="i-lucide-plus"
+              title="新建 Prompt 预设"
+              @click="createPromptPreset"
+            >
+              新建
+            </UButton>
+            <UButton
+              color="neutral"
+              variant="outline"
+              icon="i-lucide-copy"
+              title="复制当前 Prompt 预设"
+              @click="duplicatePromptPreset"
+            >
+              复制
+            </UButton>
+            <UButton
+              color="neutral"
+              variant="outline"
+              icon="i-lucide-pencil"
+              title="重命名当前 Prompt 预设"
+              @click="renamePromptPreset"
+            />
+            <UButton
+              color="error"
+              variant="outline"
+              icon="i-lucide-trash-2"
+              title="删除当前 Prompt 预设"
+              :disabled="activePreset.id === DEFAULT_PROMPT_ID || presetList.length <= 1"
+              @click="deletePromptPreset"
+            />
+          </UFieldGroup>
+        </div>
+      </UFormField>
+
+      <UFormField label="使用模型（供应商/模型）" class="min-w-64">
+        <USelectMenu
+          v-model="aiConf.model"
+          :items="model.modelGroups.value"
+          value-key="value"
+          label-key="label"
+          placeholder="选择 供应商/模型"
+          class="w-full"
+          :ui="{ content: 'min-w-fit' }"
+        />
+      </UFormField>
+    </div>
+
+    <UAlert
+      v-if="!hasModels"
+      title="尚未配置模型"
+      description="请先在「AI 供应商」中创建供应商与模型，再回到这里选择 供应商/模型。"
+      color="info"
+      variant="soft"
+    />
+    <UAlert
+      v-else-if="modelInvalid"
+      :title="`当前选择的模型「${aiConf.model}」不存在`"
+      description="该模型可能已被删除或更名，请重新选择一个可用模型。"
+      color="warning"
+      variant="soft"
+    />
+
+    <!-- 与 Prompt 强耦合的参数 -->
+    <div v-if="filteringPreset">
+      <UFormField label="过滤分数（随 Prompt 预设保存）">
+        <UInputNumber
+          v-model="filteringPreset.score"
+          :min="-100"
+          :max="100"
+          size="sm"
+          placeholder="请输入分数"
+        />
+      </UFormField>
+    </div>
+
+    <template v-if="greetingPreset">
+      <UFormField label="JSON 模式（随 Prompt 预设保存）">
+        <USwitch
+          :model-value="Boolean(greetingPreset.json)"
+          @update:model-value="toggleGreetingJson"
+        />
       </UFormField>
       <GreetingImages
-        v-if="data === 'aiGreeting' && greetingJson"
+        v-if="greetingPreset.json"
         v-model:before="beforeImages"
         v-model:after="afterImages"
       />
       <pre
-        v-if="greetingJson"
-        class="mt-3 overflow-x-auto rounded-lg bg-elevated p-4 text-xs whitespace-pre-wrap"
-        >{{ greetingJsonTemplate }}</pre>
-      <div class="w-full flex flex-wrap items-center justify-between gap-3" ref="promptModel">
-        <div class="flex gap-2">
-          <span class="self-center text-sm text-muted">按顺序发送以下消息</span>
-          <UButton color="primary" @click="addMessage"> 添加消息 </UButton>
-        </div>
-        <div class="flex flex-wrap gap-2">
-          <UButton color="info" @click="inputExample()"> 填入纯文本示例值 </UButton>
-          <UButton
-            v-if="data === 'aiGreeting'"
-            color="info"
-            variant="soft"
-            @click="inputExample(true)"
-            >填入 JSON 示例值</UButton
-          >
-          <USelectMenu
-            v-model="currentModel"
-            :items="modelItems"
-            labelKey="name"
-            valueKey="key"
-            placeholder="选择模型"
-            :ui="{ content: 'min-w-fit' }"
-          >
-          </USelectMenu>
-        </div>
+        v-if="greetingPreset.json"
+        class="overflow-x-auto rounded-lg bg-elevated p-4 text-xs whitespace-pre-wrap"
+        >{{ GREETING_JSON_TEMPLATE }}</pre>
+    </template>
+
+    <!-- 消息列表编辑器 -->
+    <div class="w-full flex flex-wrap items-center justify-between gap-3">
+      <div class="flex gap-2">
+        <span class="self-center text-sm text-muted">按顺序发送以下消息</span>
+        <UButton color="primary" size="sm" @click="addMessage"> 添加消息 </UButton>
       </div>
-      <UAlert
-        v-if="!modelItems.length"
-        title="尚未配置模型"
-        description="请先在提供商管理中创建模型并保存，再回到这里选择模型、编辑提示词。"
-        color="info"
-        variant="soft"
-      />
-      <p class="text-sm text-muted">
-        编辑内容不会自动保存；点击页面底部「保存配置与模型」后生效。测试会向所选提供商发送岗位内容，可能产生费用。
-      </p>
-      <div ref="messageList" class="demo-dynamic space-y-4">
-        <div v-for="(item, index) in message" :key="index" class="flex items-start gap-2">
-          <div class="flex flex-col gap-3 w-27.5">
-            <USelect v-model="item.role" :items="role" :content="{ side: 'right' }" />
-            <UButton
-              color="error"
-              variant="outline"
-              @click.prevent="removeMessage(item)"
-              class="w-full"
-            >
-              删除
-            </UButton>
-          </div>
-          <UTextarea
-            ref="messageInputs"
-            v-model="item.content"
-            autoresize
-            :rows="2"
-            :maxrows="16"
-            class="min-w-0 flex-1"
-          />
+      <div class="flex flex-wrap gap-2">
+        <UButton color="info" size="sm" @click="inputExample()"> 填入纯文本示例值 </UButton>
+        <UButton
+          v-if="data === 'aiGreeting'"
+          color="info"
+          variant="soft"
+          size="sm"
+          @click="inputExample(true)"
+        >
+          填入 JSON 示例值
+        </UButton>
+      </div>
+    </div>
+
+    <p class="text-sm text-muted">
+      编辑内容不会自动保存；点击页面底部「保存配置与模型」后生效。测试会向所选供应商发送岗位内容，可能产生费用。
+    </p>
+
+    <div ref="messageList" class="demo-dynamic space-y-4">
+      <div
+        v-for="(item, index) in activePreset.prompt"
+        :key="`${activePreset.id}-${index}`"
+        class="flex items-start gap-2"
+      >
+        <div class="flex w-27.5 flex-col gap-3">
+          <USelect v-model="item.role" :items="role" :content="{ side: 'right' }" />
+          <UButton
+            color="error"
+            variant="outline"
+            class="w-full"
+            @click.prevent="removeMessage(item)"
+          >
+            删除
+          </UButton>
         </div>
+        <UTextarea
+          ref="messageInputs"
+          v-model="item.content"
+          autoresize
+          :rows="2"
+          :maxrows="16"
+          class="min-w-0 flex-1"
+        />
       </div>
     </div>
 
     <div class="flex flex-wrap justify-end gap-2 border-t border-default pt-4">
-      <UButton
-        color="neutral"
-        variant="soft"
-        @click="
-          () => {
-            testDialog = true
-          }
-        "
-      >
-        测试
-      </UButton>
+      <UButton color="neutral" variant="soft" @click="testDialog = true"> 测试 </UButton>
     </div>
   </section>
+
   <USlideover
     v-model:open="testDialog"
     title="Prompt 测试"
@@ -524,9 +591,7 @@ const testModelRef = useTemplateRef('testModel')
                   class="space-y-3 rounded-lg border border-default p-4"
                 >
                   <div class="flex items-center justify-between gap-2">
-                    <div class="text-xs text-muted">
-                      {{ item.time }}
-                    </div>
+                    <div class="text-xs text-muted">{{ item.time }}</div>
                     <UButton
                       color="error"
                       variant="ghost"
@@ -571,8 +636,9 @@ const testModelRef = useTemplateRef('testModel')
                         v-for="(ability, abilityIndex) in item.greeting.abilities"
                         :key="abilityIndex"
                         variant="soft"
-                        >{{ ability }}</UBadge
                       >
+                        {{ ability }}
+                      </UBadge>
                     </div>
                   </div>
                   <div v-if="item.content" class="whitespace-pre-wrap wrap-anywhere text-sm">

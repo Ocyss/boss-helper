@@ -127,10 +127,21 @@ function convertBossZpJobItemToJobData(item: BossZpJobItemData): JobData {
   }
 }
 
+export const BOSS_DEFAULT_COMPANY_AVATAR_BLACKLIST: ReadonlyArray<string | RegExp> = [
+  'https://img.bosszhipin.com/beijin/icon/894ce6fa7e58d64d57e7f22d2f3a9d18afa7fcceaa24b8ea28f56f1bb14732c0.png',
+]
+
+export const BOSS_DEFAULT_HR_AVATAR_BLACKLIST: ReadonlyArray<string | RegExp> = Array.from(
+  { length: 17 },
+  (_, index) => `https://img.bosszhipin.com/boss/avatar/avatar_${index}.png`,
+)
+
 export class BossHelperCtx extends HelperContext<BossHelperCtx, BoosJobData, {}> {
   private static instance: HTMLElement | null = null
   label = 'Boss直聘'
   key = 'boss'
+  override defaultCompanyAvatarBlacklist = BOSS_DEFAULT_COMPANY_AVATAR_BLACKLIST
+  override defaultHrAvatarBlacklist = BOSS_DEFAULT_HR_AVATAR_BLACKLIST
 
   geek!: GeekChatClientManager
 

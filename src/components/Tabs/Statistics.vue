@@ -88,7 +88,7 @@ onMounted(() => {
       color="warning"
       show-icon
     />
-    <div v-if="conf.configLevel.intermediate" class="grid grid-cols-5 gap-4">
+    <div class="grid grid-cols-5 gap-4">
       <div data-help="统计当天脚本扫描过的所有岗位">
         <div class="text-sm text-gray-500">岗位总数：</div>
         <div class="text-2xl font-semibold">

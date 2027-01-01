@@ -9,7 +9,7 @@ export function createAdvancedFetch(
   advanced: ModelAdvanced = {},
   transport?: typeof fetch,
 ): typeof fetch {
-  const timeout = resolveModelTimeout({ advanced })
+  const timeout = resolveModelTimeout(advanced)
   const runFetch: typeof fetch =
     transport ?? ((input, init) => backgroundFetch(input, init, timeout))
 

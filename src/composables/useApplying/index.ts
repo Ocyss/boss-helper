@@ -545,6 +545,32 @@ export async function useDeliveryWorkflow<C extends HelperContext<C, T, S>, T, S
         return
       }
       const isStop = () => status.value === 'stop'
+      const isLimitReached = () => {
+        const limit = helper.conf.formData.deliveryLimit.value
+        if (mode === 'auto') {
+          return helper.statistics.todayData.value.success >= limit
+        }
+        if (mode === 'filter') {
+          const readyCount = helper.jobList.value.reduce(
+            (count, job) => count + (helper.jobResultMaps.get(job.key)?.status === 'ready' ? 1 : 0),
+            0,
+          )
+          return readyCount >= limit
+        }
+        if (mode === 'generate') {
+          const draftCount = helper.jobList.value.reduce(
+            (count, job) =>
+              count +
+              (drafts.has(job.key) && helper.jobResultMaps.get(job.key)?.status === 'ready'
+                ? 1
+                : 0),
+            0,
+          )
+          return draftCount >= limit
+        }
+        return false
+      }
+      if (isLimitReached()) return
       await delay(helper.conf.formData.delayDeliveryStarts, isStop)
       const seenJobs = new Set<string>()
       let repeatedJobs = 0
@@ -570,11 +596,7 @@ export async function useDeliveryWorkflow<C extends HelperContext<C, T, S>, T, S
         }
         for (const [index, jobData] of jobs.entries()) {
           if (isStop()) break
-          if (
-            mode === 'auto' &&
-            helper.statistics.todayData.value.success >= helper.conf.formData.deliveryLimit.value
-          )
-            return
+          if (isLimitReached()) return
           current.value = index + 1
           const jobStatus = helper.jobResultMaps.get(jobData.key)?.status
           if (
@@ -596,11 +618,7 @@ export async function useDeliveryWorkflow<C extends HelperContext<C, T, S>, T, S
           await delay(helper.conf.formData.delayDeliveryInterval, isStop)
         }
         if (isStop()) break
-        if (
-          mode === 'auto' &&
-          helper.statistics.todayData.value.success >= helper.conf.formData.deliveryLimit.value
-        )
-          break
+        if (isLimitReached()) break
         void feishuSync.flush()
         const hasMore = await helper.loadMoreJob(
           delay(helper.conf.formData.delayDeliveryPageNext, isStop),

@@ -9,7 +9,7 @@ export interface Statistics {
   }
 }
 
-const ConfigLevels = ['beginner', 'intermediate', 'advanced', 'expert'] as const
+const ConfigLevels = ['beginner', 'intermediate', 'advanced'] as const
 export type ConfigLevel = (typeof ConfigLevels)[number]
 
 export interface FormData {
@@ -27,17 +27,15 @@ export interface FormData {
   activityFilter: FormDataCheckbox
   friendStatus: FormDataCheckbox
   bossGoldMedalHr: FormDataCheckbox
+  defaultCompanyAvatarFilter: FormDataCheckbox
+  defaultHrAvatarFilter: FormDataCheckbox
   sameCompanyFilter: FormDataCheckbox & { expire?: number }
   sameHrFilter: FormDataCheckbox & { expire?: number }
   goldHunterFilter: FormDataCheckbox
   notification: FormDataCheckbox
   useCache: FormDataCheckbox & { expire: number }
-  aiGreeting: FormDataAi & {
-    json?: boolean
-    beforeImages?: string[]
-    afterImages?: string[]
-  }
-  aiFiltering: FormDataAi & { score: number }
+  aiGreeting: FormDataAi
+  aiFiltering: FormDataAi
   aiReply: FormDataAi
   amap: {
     key: string
@@ -110,7 +108,7 @@ export type Prompt = Array<{
 
 export interface FormDataAi {
   model?: string
-  prompt: Prompt
+  promptId: string
   enable: boolean
 }
 

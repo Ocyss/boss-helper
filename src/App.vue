@@ -13,6 +13,7 @@ import Version from '@/components/Version.vue'
 import { useConf, appearanceConf } from '@/composables/conf'
 import { useAccounts } from '@/composables/useAccounts'
 import { useModel } from '@/composables/useModel'
+import { usePrompts } from '@/composables/usePrompts'
 import { counter } from '@/message'
 import { logger } from '@/utils/logger'
 
@@ -20,6 +21,7 @@ import { useHelper, VITE_VERSION } from './composables/useHelper'
 import { get_system_version } from './utils'
 
 const model = useModel()
+const prompts = usePrompts()
 
 const helper = useHelper()
 const { todayData } = helper.statistics
@@ -53,7 +55,7 @@ async function switchPreset(value: string) {
   switchingAccount.value = true
   try {
     await conf.switchPreset(value)
-    await model.initModel()
+    await Promise.all([model.initModel(), prompts.initPrompts()])
   } finally {
     switchingAccount.value = false
   }
@@ -70,7 +72,7 @@ async function switchAccount() {
     await accounts.selectAccount(next.value)
     await helper.statistics.updateStatistics()
     await conf.switchPreset(next.preset)
-    await model.initModel()
+    await Promise.all([model.initModel(), prompts.initPrompts()])
   } catch (error) {
     toast.add({ title: `账号切换失败: ${String(error)}`, color: 'error' })
   } finally {
@@ -100,8 +102,13 @@ const chatOpen = ref(appearanceConf.value.defaultShowChatBox)
 
 async function refreshConfiguration() {
   if (helper.workflowRunning.value || switchingAccount.value) return
-  await conf.confInit()
-  await Promise.all([helper.statistics.updateStatistics(), loadPresetOptions(), model.initModel()])
+  await Promise.all([
+    conf.confInit(),
+    helper.statistics.updateStatistics(),
+    loadPresetOptions(),
+    model.initModel(),
+    prompts.initPrompts(),
+  ])
 }
 
 onUnmounted(() => window.removeEventListener('focus', refreshConfiguration))

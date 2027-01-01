@@ -54,7 +54,7 @@ export function useConfigSections() {
                   label: '工作内容',
                   help: "不区分大小写,自动移除空格. 会自动检测上文(不是,不,无需),下文(系统,工具),例子：[外包,上门,销售,驾照], 排除: '外包岗位', 不排除: '不是外包'|'销售系统'",
                 },
-                {
+                conf.configLevel.intermediate && {
                   type: 'select',
                   key: 'hrPosition',
                   label: 'Hr职位',
@@ -66,16 +66,13 @@ export function useConfigSections() {
                   label: '工作地址',
                   help: '不区分大小写,自动移除空格. 包含模式须命中任意关键词,排除模式命中任意关键词则跳过; 地址为空按未命中处理',
                 },
-                {
-                  type: 'div',
-                },
               ],
             },
             {
               type: 'div',
               class: 'flex gap-2 mt-3',
               items: [
-                conf.configLevel.intermediate && {
+                {
                   type: 'salaryRange',
                   key: 'salaryRange',
                 },
@@ -89,11 +86,11 @@ export function useConfigSections() {
               type: 'div',
               class: 'col-span-full flex flex-wrap gap-2 mt-3',
               items: [
-                conf.configLevel.intermediate && {
+                {
                   type: 'checkbox',
                   key: 'activityFilter',
                   label: '活跃度过滤',
-                  help: '打开后会自动过滤掉最近未活跃的Boss发布的工作。以免浪费每天的100次机会。',
+                  help: '打开后会自动过滤掉最近未活跃的Boss发布的工作，以免浪费每天的100次机会。规则：存在活跃时间戳时保留 7 天内活跃的岗位；否则按文案过滤包含「月」「年」的记录（如「刚刚活跃」「本周活跃」均视为活跃），无活跃信息则跳过。',
                 },
                 {
                   type: 'checkbox',
@@ -107,17 +104,11 @@ export function useConfigSections() {
                   label: '好友过滤(已聊)',
                   help: '判断和hr是否建立过聊天，理论上能过滤的同hr，但是不同岗位的工作',
                 },
-                conf.configLevel.advanced && {
-                  type: 'checkbox',
-                  key: 'bossGoldMedalHr',
-                  label: '过滤金牌面试官',
-                  help: '通过头像框来判断是否是金牌面试官, 据小红书经验 金牌面试官多数是刷kpi,并不靠谱',
-                },
                 {
                   type: 'checkbox-expire',
-                  key: 'useCache',
-                  label: '岗位结果缓存',
-                  help: '启用缓存后，按岗位缓存过滤未通过和投递成功的结果，避免重复处理同一岗位。默认关闭，启用后默认缓存7天；点击时钟可选择不限、7天、30天等过期时间。修改筛选条件后，如需重新处理岗位，可禁用缓存。',
+                  key: 'sameHrFilter',
+                  label: '相同Hr过滤',
+                  help: '投递过的hr存储到浏览器本地，避免多次向同hr投递。',
                 },
                 conf.configLevel.intermediate && {
                   type: 'checkbox-expire',
@@ -127,9 +118,27 @@ export function useConfigSections() {
                 },
                 conf.configLevel.intermediate && {
                   type: 'checkbox-expire',
-                  key: 'sameHrFilter',
-                  label: '相同Hr过滤',
-                  help: '投递过的hr存储到浏览器本地，避免多次向同hr投递。',
+                  key: 'useCache',
+                  label: '岗位结果缓存',
+                  help: '启用缓存后，按岗位缓存过滤未通过和投递成功的结果，避免重复处理同一岗位。默认关闭，启用后默认缓存7天；点击时钟可选择不限、7天、30天等过期时间。修改筛选条件后，如需重新处理岗位，可禁用缓存。',
+                },
+                conf.configLevel.intermediate && {
+                  type: 'checkbox',
+                  key: 'bossGoldMedalHr',
+                  label: '过滤金牌面试官',
+                  help: '通过头像框来判断是否是金牌面试官, 据小红书经验 金牌面试官多数是刷kpi,并不靠谱',
+                },
+                conf.configLevel.intermediate && {
+                  type: 'checkbox',
+                  key: 'defaultCompanyAvatarFilter',
+                  label: '过滤默认头像公司',
+                  help: '过滤未上传公司Logo或使用平台默认公司图标的岗位（匹配黑名单自动忽略参数及.webp后缀）',
+                },
+                conf.configLevel.intermediate && {
+                  type: 'checkbox',
+                  key: 'defaultHrAvatarFilter',
+                  label: '过滤默认头像HR',
+                  help: '过滤未上传头像或使用平台默认头像的HR发布的岗位（匹配黑名单自动忽略参数及.webp后缀）',
                 },
               ],
             },
@@ -168,7 +177,7 @@ export function useConfigSections() {
           value: 'address',
           items: [{ type: 'address', key: 'address' }],
         },
-        conf.configLevel.intermediate && {
+        {
           label: '延迟配置',
           value: 'delay',
           items: [

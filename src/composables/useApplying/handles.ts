@@ -10,6 +10,33 @@ function normalizeFilterText(text: string) {
   return text.toLowerCase().replace(/\s/g, '')
 }
 
+function normalizeAvatarUrl(url: string) {
+  return url
+    .trim()
+    .replace(/^https?:\/\//i, '')
+    .replace(/[?#].*$/, '')
+    .replace(/\.webp$/i, '')
+    .toLowerCase()
+}
+
+function createAvatarBlacklistMatcher(blacklist: ReadonlyArray<string | RegExp>) {
+  const exactSet = new Set<string>()
+  const regexList: RegExp[] = []
+  for (const rule of blacklist) {
+    if (typeof rule === 'string') {
+      exactSet.add(normalizeAvatarUrl(rule))
+    } else {
+      regexList.push(rule)
+    }
+  }
+  return (avatar: string | undefined) => {
+    const trimmed = avatar?.trim() ?? ''
+    if (!trimmed) return true
+    if (exactSet.has(normalizeAvatarUrl(trimmed))) return true
+    return regexList.some((rule) => rule.test(trimmed))
+  }
+}
+
 export class DependencyMissingError extends Error {
   constructor(public taskId: string) {
     super(`Task dependency missing: ${taskId}`)
@@ -160,6 +187,30 @@ export class TaskRegistry<C extends HelperContext<C, T, S>, T, S = {}> {
     return async (_ctx, { jobData: data }) => {
       if (data?.boss.isHeadhunter === true) {
         return taskResult.skip('猎头过滤')
+      }
+    }
+  })
+
+  defaultCompanyAvatarFilter = defineTaskHandler<C, T, S>('默认头像公司过滤', (ctx) => {
+    if (!ctx.helper.conf.formData.defaultCompanyAvatarFilter.value) {
+      return
+    }
+    const isDefaultAvatar = createAvatarBlacklistMatcher(ctx.helper.defaultCompanyAvatarBlacklist)
+    return async (_ctx, { jobData: data }) => {
+      if (isDefaultAvatar(data?.brand?.logo)) {
+        return taskResult.skip('公司使用默认头像')
+      }
+    }
+  })
+
+  defaultHrAvatarFilter = defineTaskHandler<C, T, S>('默认头像HR过滤', (ctx) => {
+    if (!ctx.helper.conf.formData.defaultHrAvatarFilter.value) {
+      return
+    }
+    const isDefaultAvatar = createAvatarBlacklistMatcher(ctx.helper.defaultHrAvatarBlacklist)
+    return async (_ctx, { jobData: data }) => {
+      if (isDefaultAvatar(data?.boss?.avatar)) {
+        return taskResult.skip('HR使用默认头像')
       }
     }
   })
@@ -321,11 +372,13 @@ export class TaskRegistry<C extends HelperContext<C, T, S>, T, S = {}> {
   aiFiltering = defineTaskHandler<C, T, S>(
     'AI筛选',
     (ctx) => {
-      if (!ctx.helper.conf.formData.aiFiltering.enable) {
+      const aiConf = ctx.helper.conf.formData.aiFiltering
+      if (!aiConf.enable) {
         return
       }
+      const promptPreset = ctx.helper.prompts.getFilteringPrompt(aiConf.promptId)
       if (
-        !ctx.helper.chatModel.createAgent(ctx.helper.conf.formData.aiFiltering, 'filtering', {
+        !ctx.helper.chatModel.createAgent(aiConf.model, promptPreset.prompt, 'filtering', {
           json: true,
         })
       ) {
@@ -336,7 +389,7 @@ export class TaskRegistry<C extends HelperContext<C, T, S>, T, S = {}> {
         fn: async (ctx, data) => {
           const content = await ctx.helper.chatModel.chat('filtering', data).then((r) => r.text)
           const { message, rating } = parseFiltering(content)
-          if (rating < (ctx.helper.conf.formData.aiFiltering.score ?? 10)) {
+          if (rating < (promptPreset.score ?? 10)) {
             return taskResult.skip(message)
           }
         },
@@ -424,12 +477,15 @@ export class TaskRegistry<C extends HelperContext<C, T, S>, T, S = {}> {
   aiGreetingGenerate = defineTaskHandler<C, T, S>(
     'AI招呼语生成',
     (ctx) => {
-      if (!ctx.helper.conf.formData.aiGreeting.enable) {
+      const aiConf = ctx.helper.conf.formData.aiGreeting
+      if (!aiConf.enable) {
         return
       }
+      const promptPreset = ctx.helper.prompts.getGreetingPrompt(aiConf.promptId)
+      const isJson = promptPreset.json === true
       if (
-        !ctx.helper.chatModel.createAgent(ctx.helper.conf.formData.aiGreeting, 'greetings', {
-          json: ctx.helper.conf.formData.aiGreeting.json === true,
+        !ctx.helper.chatModel.createAgent(aiConf.model, promptPreset.prompt, 'greetings', {
+          json: isJson,
         })
       ) {
         throw new HelperConfigError('aiGreeting.model', 'AI招呼模型未配置')
@@ -439,10 +495,7 @@ export class TaskRegistry<C extends HelperContext<C, T, S>, T, S = {}> {
         fn: async (ctx, data) => {
           delete data.state.aiGreeting
           const content = await ctx.helper.chatModel.chat('greetings', data).then((r) => r.text)
-          data.state.aiGreeting = parseGreeting(
-            content,
-            ctx.helper.conf.formData.aiGreeting.json === true,
-          )
+          data.state.aiGreeting = parseGreeting(content, isJson)
           if (data.state.aiGreeting.error?.trim()) {
             return {
               ...taskResult.skip(data.state.aiGreeting.error),
@@ -458,7 +511,9 @@ export class TaskRegistry<C extends HelperContext<C, T, S>, T, S = {}> {
   aiGreeting = defineTaskHandler<C, T, S>(
     '打招呼',
     (ctx) => {
-      if (!ctx.helper.conf.formData.aiGreeting.enable) return
+      const aiConf = ctx.helper.conf.formData.aiGreeting
+      if (!aiConf.enable) return
+      const promptPreset = ctx.helper.prompts.getGreetingPrompt(aiConf.promptId)
       return async (ctx, data) => {
         const result = data.state.aiGreeting
         if (!result) throw new Error('AI招呼语尚未生成')
@@ -466,15 +521,14 @@ export class TaskRegistry<C extends HelperContext<C, T, S>, T, S = {}> {
           return { ...taskResult.skip(result.error), msg: 'AI招呼语过滤' }
         }
         if (!result.greeting.trim()) throw new Error('AI招呼语为空')
-        const config = ctx.helper.conf.formData.aiGreeting
-        if (config.json) {
+        if (promptPreset.json) {
           await ctx.helper.sendMessage?.(data, [
-            ...(config.beforeImages ?? []).map((image) => ({
+            ...(promptPreset.beforeImages ?? []).map((image) => ({
               type: 'image' as const,
               image,
             })),
             { type: 'text', content: result.greeting },
-            ...(config.afterImages ?? []).map((image) => ({
+            ...(promptPreset.afterImages ?? []).map((image) => ({
               type: 'image' as const,
               image,
             })),

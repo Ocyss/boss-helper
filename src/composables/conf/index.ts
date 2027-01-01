@@ -1,15 +1,24 @@
 import { reactiveComputed, useSessionStorage, useStorageAsync, watchThrottled } from '@vueuse/core'
 import { computed, reactive, ref, toRaw } from 'vue'
 
-import { counter } from '@/message'
-import { ExtStorage } from '@/message'
+import { counter, ExtStorage } from '@/message'
 import type { ConfigLevel, FormData } from '@/types/formData'
 import deepmerge, { jsonClone } from '@/utils/deepmerge'
 import { exportJson, importJson } from '@/utils/jsonImportExport'
 import { logger } from '@/utils/logger'
 
 import { useAccounts } from '../useAccounts'
+import {
+  AI_MIGRATION_VERSION,
+  ensureAiMigrated,
+  FORM_PRESETS_KEY,
+  formDataStorageKey,
+  LEGACY_MODEL_MAP_KEY,
+  migrateFormDataAi,
+} from '../useModel/migrate'
+import { DEFAULT_PROMPT_ID, usePrompts } from '../usePrompts'
 import { defaultFormData } from './info'
+import { applyLegacyFormMigrations } from './migrations'
 
 export * from './info'
 
@@ -48,12 +57,7 @@ const formDataPreset = computed({
   },
 })
 
-const formDataKey = () => {
-  if (formDataPreset.value !== 'default') {
-    return `local:web-geek-job-FormData-${formDataPreset.value}`
-  }
-  return 'local:web-geek-job-FormData'
-}
+const formDataKey = () => formDataStorageKey(formDataPreset.value)
 
 watchThrottled(
   formData,
@@ -63,92 +67,38 @@ watchThrottled(
   { throttle: 2000 },
 )
 
-const FROM_VERSION: [string, (from: Partial<FormData>) => Partial<FormData>][] = [
-  [
-    '20250826',
-    (from) => {
-      if (from.salaryRange && typeof from.salaryRange.value === 'string') {
-        const [min, max] = (from.salaryRange.value as string).split('-').map(Number)
-        from.salaryRange.value = [min ?? 0, max ?? 0, false]
-      }
-      if (from.companySizeRange && typeof from.companySizeRange.value === 'string') {
-        const [min, max] = (from.companySizeRange.value as string).split('-').map(Number)
-        from.companySizeRange.value = [min ?? 0, max ?? 0, false]
-      }
-      return from
-    },
-  ],
-  [
-    '20260521',
-    (from) => {
-      if (from.aiFiltering?.prompt) {
-        if (typeof from.aiFiltering.prompt === 'string') {
-          from.aiFiltering.prompt = [
-            {
-              role: 'user',
-              content: from.aiFiltering.prompt,
-            },
-          ]
-        }
-      } else {
-        from.aiFiltering = {
-          ...defaultFormData.aiFiltering,
-          ...from.aiFiltering,
-          prompt: defaultFormData.aiFiltering.prompt,
-        }
-      }
-      if (from.aiGreeting?.prompt) {
-        if (typeof from.aiGreeting.prompt === 'string') {
-          from.aiGreeting.prompt = [
-            {
-              role: 'user',
-              content: from.aiGreeting.prompt,
-            },
-          ]
-        }
-      } else {
-        from.aiGreeting = {
-          ...defaultFormData.aiGreeting,
-          ...from.aiGreeting,
-          prompt: defaultFormData.aiGreeting.prompt,
-        }
-      }
-      if (from.jobAddress) {
-        from.jobAddress = {
-          ...from.jobAddress,
-          include: true,
-        }
-      }
-      return from
-    },
-  ],
-  [
-    '20260718',
-    (from) => {
-      if (!('delay' in from) || typeof from.delay !== 'object') {
-        return from
-      }
-      Object.entries(from.delay as Record<string, number>).forEach(([key, value]) => {
-        // @ts-ignore
-        from[`delay${key.charAt(0).toUpperCase() + key.slice(1)}`] = value
-      })
-      delete from['delay']
-      return from
-    },
-  ],
-]
+function normalizeConfigLevel(level: unknown): ConfigLevel {
+  if (level === 'expert' || level === 'advanced') return 'advanced'
+  if (level === 'intermediate') return 'intermediate'
+  return 'beginner'
+}
 
 export const useConf = () => {
   const toast = useToast()
+  const prompts = usePrompts()
 
-  async function formDataHandler(from: Partial<FormData>) {
+  async function formDataHandler(from: Partial<FormData>, presetLabel = '导入预设') {
     try {
-      for (const [version, fn] of FROM_VERSION) {
-        if ((from?.version ?? '20240401') >= version) {
-          continue
+      from = applyLegacyFormMigrations(from)
+      if ('configLevel' in from && from.configLevel !== undefined) {
+        from.configLevel = normalizeConfigLevel(from.configLevel)
+      }
+      if ((from?.version ?? '20240401') < AI_MIGRATION_VERSION) {
+        const legacyKeyMap =
+          (await counter.storageGet<Record<string, string>>(LEGACY_MODEL_MAP_KEY, {})) ?? {}
+        from = migrateFormDataAi(from, {
+          presetId: formDataPreset.value,
+          presetLabel,
+          promptStore: prompts.promptStore,
+          legacyKeyMap,
+        })
+      }
+      // Ensure promptIds always reference an existing prompt preset (e.g. after importing a preset from another machine).
+      for (const kind of ['aiGreeting', 'aiFiltering', 'aiReply'] as const) {
+        const ai = from[kind]
+        if (ai && !prompts.promptStore[kind].some((p) => p.id === ai.promptId)) {
+          ai.promptId = prompts.promptStore[kind][0]?.id ?? DEFAULT_PROMPT_ID
         }
-        from = fn(from)
-        from.version = version
       }
     } catch (err) {
       logger.error('用户配置初始化失败', err)
@@ -163,7 +113,8 @@ export const useConf = () => {
   async function init() {
     isLoading.value = true
     try {
-      await accountState.init()
+      await ensureAiMigrated()
+      await Promise.all([accountState.init(), prompts.initPrompts()])
       let from = await counter.storageGet<Partial<FormData>>(formDataKey(), {})
       from = (await formDataHandler(from)) ?? from
       const data = deepmerge<FormData>(defaultFormData, from)
@@ -194,12 +145,14 @@ export const useConf = () => {
       })
       throw error
     }
-    // const helper = useHelper()
-    // helper.workflow?.rebuild()
   }
 
   async function confReload() {
-    const v = deepmerge<FormData>(defaultFormData, await counter.storageGet(formDataKey(), {}))
+    const raw = await counter.storageGet<Partial<FormData>>(formDataKey(), {})
+    if (raw && 'configLevel' in raw && raw.configLevel !== undefined) {
+      raw.configLevel = normalizeConfigLevel(raw.configLevel)
+    }
+    const v = deepmerge<FormData>(defaultFormData, raw)
     deepmerge(formData, v, { clone: false })
     logger.debug('formData已重置')
     toast.add({
@@ -215,7 +168,7 @@ export const useConf = () => {
 
   async function confImport() {
     let jsonData = await importJson<Partial<FormData>>()
-    jsonData = (await formDataHandler(jsonData)) ?? jsonData
+    jsonData = (await formDataHandler(jsonData, '导入预设')) ?? jsonData
     deepmerge(formData, jsonData, { clone: false })
     toast.add({
       title: '导入成功, 切记要手动保存哦',
@@ -267,15 +220,13 @@ export const useConf = () => {
     beginner: 1,
     intermediate: 2,
     advanced: 3,
-    expert: 4,
   }
 
   const configLevel = reactiveComputed(() => {
-    const val = order[formData.configLevel]
+    const val = order[normalizeConfigLevel(formData.configLevel)]
     return {
       intermediate: order['intermediate'] <= val,
       advanced: order['advanced'] <= val,
-      expert: order['expert'] <= val,
     }
   })
 
@@ -295,6 +246,36 @@ export const useConf = () => {
     }
   }
 
+  /** Propagates provider/model renames to other stored presets so references never break. */
+  async function rewriteModelRefsAcrossPresets(renames: Map<string, string>) {
+    if (renames.size === 0) return
+    const rewriteTarget = (target: Partial<FormData>) => {
+      let changed = false
+      for (const kind of ['aiGreeting', 'aiFiltering', 'aiReply'] as const) {
+        const cur = target[kind]?.model
+        if (cur && renames.has(cur)) {
+          target[kind]!.model = renames.get(cur)
+          changed = true
+        }
+      }
+      return changed
+    }
+    rewriteTarget(formData)
+
+    const presets =
+      (await counter.storageGet<{ value: string }[]>(FORM_PRESETS_KEY, [{ value: 'default' }])) ??
+      []
+    const ids = new Set<string>(['default', ...presets.map((p) => p.value)])
+    ids.delete(formDataPreset.value)
+    for (const id of ids) {
+      const key = formDataStorageKey(id)
+      const raw = await counter.storageGet<Partial<FormData> | null>(key, null)
+      if (raw && rewriteTarget(raw)) {
+        await counter.storageSet(key, raw)
+      }
+    }
+  }
+
   return {
     confInit: init,
     confSaving,
@@ -309,6 +290,7 @@ export const useConf = () => {
     configLevel,
     formDataPreset,
     switchPreset,
+    rewriteModelRefsAcrossPresets,
     isLoading,
   }
 }

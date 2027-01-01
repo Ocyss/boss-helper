@@ -1,40 +1,59 @@
-import { ref, toRaw } from 'vue'
+import type { SelectMenuItem } from '@nuxt/ui'
+import { computed, ref } from 'vue'
 
 import { counter } from '@/message'
+import { jsonClone } from '@/utils/deepmerge'
 import { logger } from '@/utils/logger'
 
-import type { ModelConf, ModelConfData } from './type'
+import { ensureAiMigrated, PROVIDERS_KEY } from './migrate'
+import type { Provider, ResolvedModel } from './type'
+import { resolveProviderModel } from './type'
 
 export * from './chatModel'
+export * from './migrate'
+export * from './type'
 
-const toast = useToast()
-export const confModelKey = 'conf-model'
+const providers = ref<Provider[]>([])
+const pendingRenames = new Map<string, string>()
 
-/** Only migrate the retired protocol flag; advanced is deliberately left untouched. */
-export function migrateModelConfig<T extends ModelConf>(config: T): T {
-  if (!config.data) return config
-  const data = { ...config.data } as ModelConfData & { responses?: boolean }
-  if (!data.protocol) {
-    data.protocol = data.responses === true ? 'openai-responses' : 'openai-compatible'
+const modelMap = computed<Map<string, ResolvedModel>>(() => {
+  const map = new Map<string, ResolvedModel>()
+  for (const provider of providers.value) {
+    for (const model of provider.models) {
+      const resolved = resolveProviderModel(provider, model)
+      map.set(resolved.ref, resolved)
+    }
   }
-  delete data.responses
-  return { ...config, data }
-}
+  return map
+})
 
-export { DEFAULT_MODEL_TIMEOUT, resolveModelTimeout } from './type'
-export type { ModelConf, ModelConfData, ModelProtocol, ModelAdvanced } from './type'
-
-const modelData = ref<ModelConf[]>([])
+const modelGroups = computed<SelectMenuItem[][]>(() =>
+  providers.value
+    .filter((provider) => provider.models.length > 0)
+    .map((provider) => [
+      { type: 'label' as const, label: `${provider.name} (${provider.protocol})` },
+      ...provider.models.map((model) => {
+        const refId = `${provider.name}/${model.id}`
+        return {
+          label: refId,
+          value: refId,
+        }
+      }),
+    ]),
+)
 
 export const useModel = () => {
+  const toast = useToast()
+
   async function init() {
-    const data = await counter.storageGet<ModelConf[]>(confModelKey, [])
-    logger.debug('ai模型数据', data)
-    modelData.value = data.map(migrateModelConfig)
+    await ensureAiMigrated()
+    const data = await counter.storageGet<Provider[]>(PROVIDERS_KEY, [])
+    logger.debug('ai供应商数据', data)
+    providers.value = Array.isArray(data) ? data : []
   }
 
   async function save(options: { silent?: boolean } = {}) {
-    await counter.storageSet(confModelKey, toRaw(modelData.value))
+    await counter.storageSet(PROVIDERS_KEY, jsonClone(providers.value))
     if (!options.silent) {
       toast.add({
         title: '保存成功',
@@ -43,9 +62,42 @@ export const useModel = () => {
     }
   }
 
+  function resolveModel(refId?: string): ResolvedModel | undefined {
+    return refId ? modelMap.value.get(refId) : undefined
+  }
+
+  function recordRename(oldRef: string, newRef: string) {
+    if (!oldRef || !newRef || oldRef === newRef) return
+    // Collapse chained renames: A -> B followed by B -> C becomes A -> C
+    let chained = false
+    for (const [origin, target] of pendingRenames.entries()) {
+      if (target === oldRef) {
+        pendingRenames.set(origin, newRef)
+        chained = true
+      }
+    }
+    if (!chained) pendingRenames.set(oldRef, newRef)
+  }
+
+  function consumeRenames(): Map<string, string> {
+    const copy = new Map(pendingRenames)
+    pendingRenames.clear()
+    return copy
+  }
+
+  function clearRenames() {
+    pendingRenames.clear()
+  }
+
   return {
     initModel: init,
-    modelData,
     saveModel: save,
+    providers,
+    modelMap,
+    modelGroups,
+    resolveModel,
+    recordRename,
+    consumeRenames,
+    clearRenames,
   }
 }

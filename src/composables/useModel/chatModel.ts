@@ -10,21 +10,20 @@ import {
 } from 'ai'
 import type { ShallowReactive } from 'vue'
 
-import type { FormDataAi } from '@/types/formData'
+import type { Prompt } from '@/types/formData'
 import { renderTemplate } from '@/utils/ai'
 
 import type { WorkflowData } from '../useApplying/type'
 import type { HelperContext } from '../useHelper'
 import { createModel } from './providers'
-import type { ModelConf } from './type'
-import { resolveModelTimeout } from './type'
+import type { ResolvedModel } from './type'
+import { DEFAULT_MODEL_TIMEOUT } from './type'
 
 const role = ['system', 'user', 'assistant', 'boss', 'jd', 'filtering', 'greetings'] as const
 type MessageRole = (typeof role)[number]
 
 export interface Message extends ChatMessageProps {
   uiRole: MessageRole
-  // messages?: ModelMessage[]
 }
 
 export class VueChatState<UI_MESSAGE extends UIMessage> implements ChatState<UI_MESSAGE> {
@@ -84,7 +83,7 @@ export class ChatModel {
 
   jobs = ref<string[]>([])
 
-  agents: Map<MessageRole, [ToolLoopAgent, ModelConf, FormDataAi]> = new Map()
+  agents: Map<MessageRole, [ToolLoopAgent, ResolvedModel, Prompt]> = new Map()
   generateId: { [key in MessageRole]: () => string }
 
   constructor(public ctx: HelperContext<any, any, any>) {
@@ -101,27 +100,28 @@ export class ChatModel {
   }
 
   createAgent(
-    model: FormDataAi,
+    modelRef: string | undefined,
+    prompt: Prompt,
     name: MessageRole,
     opt?: {
       json?: boolean
     },
   ): boolean {
-    const conf = this.ctx.models.modelData.value.find((m) => m.key === model.model)
-    if (!conf?.data || !model.model) {
+    const resolved = this.ctx.models.resolveModel(modelRef)
+    if (!resolved) {
       return false
     }
     const agent = new ToolLoopAgent({
-      model: createModel(conf.data),
+      model: createModel(resolved),
       output: opt?.json ? Output.json() : Output.text(),
       allowSystemInMessages: true,
     })
-    this.agents.set(name, [agent, conf, model])
+    this.agents.set(name, [agent, resolved, prompt])
     return true
   }
 
   getTimeout(agentName: MessageRole): number {
-    return resolveModelTimeout(this.agents.get(agentName)?.[1].data)
+    return this.agents.get(agentName)?.[1].timeout ?? DEFAULT_MODEL_TIMEOUT
   }
 
   async chat(
@@ -138,21 +138,13 @@ export class ChatModel {
       this.jobs.value.unshift(data.jobData.key)
     }
 
-    const [agent, modelConf, model] = _agent
+    const [agent, resolved, prompt] = _agent
 
-    const timeout = resolveModelTimeout(modelConf.data)
-    let messages: ModelMessage[]
+    const messages: ModelMessage[] = prompt.map((msg) => ({
+      role: msg.role,
+      content: renderTemplate(msg.content, data),
+    }))
 
-    if (typeof model.prompt === 'string') {
-      messages = [{ role: 'user', content: model.prompt }]
-    } else {
-      messages = jsonClone(model.prompt)
-    }
-    for (const msg of messages) {
-      if (typeof msg.content === 'string') {
-        msg.content = renderTemplate(msg.content, data)
-      }
-    }
     let state: VueChatState<Message>
     if (!this.states.has(data.jobData.key)) {
       state = new VueChatState<Message>()
@@ -191,27 +183,6 @@ ${data.jobData.jobDescription}`,
       }
     }
 
-    // msgs.pushMessage({
-    //   id: this.generateId[agentName](),
-    //   side: 'right',
-    //   avatar: {
-    //     src: this.ctx.userInfo.avatar,
-    //     alt: this.ctx.userInfo.name,
-    //   },
-    //   role: 'user',
-    //   uiRole: agentName,
-    //   parts: [
-    //     {
-    //       type: 'text',
-    //       text: messages
-    //         .map((m) => (typeof m.content === 'string' ? m.content : '[复杂消息]'))
-    //         .join('\n'),
-    //     },
-    //   ],
-
-    //   messages,
-    // })
-
     state.status = 'streaming'
 
     const msg: Message = {
@@ -223,7 +194,7 @@ ${data.jobData.jobDescription}`,
     }
     let index = -1
     const stream = await agent.stream({
-      timeout,
+      timeout: resolved.timeout,
       messages,
       onStart: (m) => {
         logger.debug('Chat start', m, stream)
@@ -310,7 +281,6 @@ ${data.jobData.jobDescription}`,
             msg.parts.push(part)
             state.replaceMessage(index, msg)
           }
-          // logger.debug('Received message chunk', chunk)
         }
       }
       state.status = 'ready'
@@ -324,15 +294,6 @@ ${data.jobData.jobDescription}`,
       throw state.error
     }
 
-    // for await (const chunk of readUIMessageStream({ // BUG: 无法正确处理消息
-    //   stream: stream.toUIMessageStream({
-    //     originalMessages: msgs.messages,
-    //     sendReasoning: true,
-    //   }),
-    //   message: msg,
-    // })) {
-    //   msgs.replaceMessage(index, chunk)
-    // }
     return stream
   }
 }

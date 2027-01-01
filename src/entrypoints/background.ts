@@ -1,6 +1,6 @@
 import { defineProxy } from 'comctx'
 
-import { defineBackground } from '#imports'
+import { browser, defineBackground } from '#imports'
 import { BackgroundCounter, ProvideBackgroundAdapter } from '@/message/background'
 
 export default defineBackground({
@@ -10,5 +10,9 @@ export default defineBackground({
     })
 
     provideBackgroundCounter(new ProvideBackgroundAdapter())
+
+    browser.action.onClicked.addListener(() => {
+      void browser.runtime.openOptionsPage()
+    })
   },
 })

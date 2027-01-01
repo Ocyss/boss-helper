@@ -3,16 +3,15 @@ import { createOpenAI } from '@ai-sdk/openai'
 
 import { createAdvancedFetch } from '@/utils/modelRequest'
 
-import type { ModelConfData } from './type'
-import { resolveModelTimeout } from './type'
+import type { ResolvedModel } from './type'
 
-export function createModel(conf: ModelConfData) {
+export function createModel(conf: ResolvedModel) {
   const settings = {
     baseURL: conf.base_url || undefined,
     apiKey: conf.api_key,
     fetch: createAdvancedFetch({
       ...conf.advanced,
-      timeout: resolveModelTimeout(conf),
+      timeout: conf.timeout,
     }),
   }
   if (conf.protocol === 'anthropic-messages') {
