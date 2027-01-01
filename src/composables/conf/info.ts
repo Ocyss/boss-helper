@@ -172,6 +172,8 @@ export const defaultFormData: FormData = {
     drivingDuration: 0,
     walkingDistance: 0,
     walkingDuration: 0,
+    transitDistance: 0,
+    transitDuration: 0,
     enable: false,
   },
   record: {
