@@ -62,27 +62,23 @@ export class HelperConfigError {
 //   // })
 // }
 
-function amapHandler<C extends HelperContext<C, T, S>, T, S>(
-  ctx: TaskContext<C, T, S>,
+function amapHandler(
   id: string,
   distance: number,
   duration: number,
   amap?: { ok: boolean; distance: number; duration: number },
 ): TaskResult | void {
+  if (distance <= 0 && duration <= 0) {
+    return
+  }
   if (!amap || amap.ok === false) {
     return taskResult.skip('高德地图未初始化')
   }
   if (distance > 0 && amap.distance > distance * 1000) {
-    return taskResult.skip(
-      `${id}距离超标: ${amap.distance / 1000} 设定: ${
-        ctx.helper.conf.formData.amap.straightDistance
-      }`,
-    )
+    return taskResult.skip(`${id}距离超标: ${amap.distance / 1000} 设定: ${distance}`)
   }
   if (duration > 0 && amap.duration > duration * 60) {
-    return taskResult.skip(
-      `${id}时间超标: ${amap.duration / 60} 设定: ${ctx.helper.conf.formData.amap.drivingDuration}`,
-    )
+    return taskResult.skip(`${id}时间超标: ${amap.duration / 60} 设定: ${duration}`)
   }
 }
 
@@ -111,7 +107,14 @@ export class TaskRegistry<C extends HelperContext<C, T, S>, T, S = {}> {
       return {
         fn: async (_, { jobData: data }) => {
           const id = data.companyId ?? data.brand.name
-          if (id && (await ctx.helper.cache.has(sameCompanyKey, `${ctx.helper.key}:${id}`))) {
+          if (
+            id &&
+            (await ctx.helper.cache.has(
+              sameCompanyKey,
+              `${ctx.helper.key}:${id}`,
+              ctx.helper.conf.formData.sameCompanyFilter.expire,
+            ))
+          ) {
             ctx.helper.statistics.todayData.value.repeat++
             return { ...taskResult.skip('相同公司已投递'), isCache: true }
           }
@@ -141,7 +144,14 @@ export class TaskRegistry<C extends HelperContext<C, T, S>, T, S = {}> {
       return {
         fn: async (_, { jobData: data }) => {
           const id = data.hrId ?? data.boss.name
-          if (id && (await ctx.helper.cache.has(sameHrKey, `${ctx.helper.key}:${id}`))) {
+          if (
+            id &&
+            (await ctx.helper.cache.has(
+              sameHrKey,
+              `${ctx.helper.key}:${id}`,
+              ctx.helper.conf.formData.sameHrFilter.expire,
+            ))
+          ) {
             ctx.helper.statistics.todayData.value.repeat++
             return { ...taskResult.skip('相同hr已投递'), isCache: true }
           }
@@ -555,32 +565,38 @@ export class TaskRegistry<C extends HelperContext<C, T, S>, T, S = {}> {
       if (!state.amap.geocode?.location) {
         return taskResult.skip('未获取到地址经纬度')
       }
-      state.amap.distance = await amapDistance(state.amap.geocode.location)
+      state.amap.distance = await amapDistance(
+        state.amap.geocode.location,
+        state.amap.geocode.city || state.amap.geocode.province || state.amap.geocode.citycode,
+      )
 
       if (state.amap == null || state.amap.distance == null) {
         return taskResult.skip('api数据异常')
       }
       return [
         amapHandler(
-          ctx,
           '直线',
           ctx.helper.conf.formData.amap.straightDistance,
           0,
           state.amap.distance.straight,
         ),
         amapHandler(
-          ctx,
           '驾车',
           ctx.helper.conf.formData.amap.drivingDistance,
           ctx.helper.conf.formData.amap.drivingDuration,
           state.amap.distance.driving,
         ),
         amapHandler(
-          ctx,
           '步行',
           ctx.helper.conf.formData.amap.walkingDistance,
           ctx.helper.conf.formData.amap.walkingDuration,
           state.amap.distance.walking,
+        ),
+        amapHandler(
+          '公交/地铁',
+          ctx.helper.conf.formData.amap.transitDistance,
+          ctx.helper.conf.formData.amap.transitDuration,
+          state.amap.distance.transit,
         ),
       ]
     }

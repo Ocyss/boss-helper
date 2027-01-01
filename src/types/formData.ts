@@ -45,6 +45,8 @@ export interface FormData {
     drivingDuration: number
     walkingDistance: number
     walkingDuration: number
+    transitDistance: number
+    transitDuration: number
     enable: boolean
   }
   record: { model?: string[]; enable: boolean }

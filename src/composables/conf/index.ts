@@ -117,7 +117,7 @@ export const useConf = () => {
       await Promise.all([accountState.init(), prompts.initPrompts()])
       let from = await counter.storageGet<Partial<FormData>>(formDataKey(), {})
       from = (await formDataHandler(from)) ?? from
-      const data = deepmerge<FormData>(defaultFormData, from)
+      const data = deepmerge<FormData>(jsonClone(defaultFormData), from)
       Object.assign(formData, data)
     } catch (e) {
       toast.add({
