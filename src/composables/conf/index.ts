@@ -152,8 +152,8 @@ export const useConf = () => {
     if (raw && 'configLevel' in raw && raw.configLevel !== undefined) {
       raw.configLevel = normalizeConfigLevel(raw.configLevel)
     }
-    const v = deepmerge<FormData>(defaultFormData, raw)
-    deepmerge(formData, v, { clone: false })
+    const v = deepmerge<FormData>(jsonClone(defaultFormData), raw)
+    Object.assign(formData, v)
     logger.debug('formData已重置')
     toast.add({
       title: '重置成功',
@@ -162,14 +162,18 @@ export const useConf = () => {
   }
 
   async function confExport() {
-    const data = deepmerge<FormData>(defaultFormData, await counter.storageGet(formDataKey(), {}))
+    const data = deepmerge<FormData>(
+      jsonClone(defaultFormData),
+      await counter.storageGet(formDataKey(), {}),
+    )
     exportJson(data, '打招呼配置')
   }
 
   async function confImport() {
     let jsonData = await importJson<Partial<FormData>>()
     jsonData = (await formDataHandler(jsonData, '导入预设')) ?? jsonData
-    deepmerge(formData, jsonData, { clone: false })
+    const data = deepmerge<FormData>(jsonClone(defaultFormData), jsonData)
+    Object.assign(formData, data)
     toast.add({
       title: '导入成功, 切记要手动保存哦',
       color: 'success',
@@ -193,7 +197,7 @@ export const useConf = () => {
         'delayDeliveryPageNext',
       ].reduce(
         (result, key) => {
-          result[key] = defaultFormData[key as keyof FormData]
+          result[key] = jsonClone(defaultFormData[key as keyof FormData])
           return result
         },
         {} as Record<string, any>,
@@ -208,7 +212,7 @@ export const useConf = () => {
   }
 
   function confDelete() {
-    deepmerge(formData, defaultFormData, { clone: false })
+    Object.assign(formData, jsonClone(defaultFormData))
     logger.debug('formData已清空')
     toast.add({
       title: '配置清空成功, 不会自动保存, 请手动保存或重载恢复',

@@ -149,8 +149,20 @@ function feedback() {
   }
 }
 
+function isNewerVersion(remote: string, current: string) {
+  const remoteParts = remote.split('.').map(Number)
+  const currentParts = current.split('.').map(Number)
+  const len = Math.max(remoteParts.length, currentParts.length)
+  for (let i = 0; i < len; i++) {
+    const r = remoteParts[i] || 0
+    const c = currentParts[i] || 0
+    if (r !== c) return r > c
+  }
+  return false
+}
+
 const isDot = computed(() => {
-  return (helper.netConf.value?.version ?? '0') > VITE_VERSION
+  return isNewerVersion(helper.netConf.value?.version ?? '0', VITE_VERSION)
 })
 
 const overlay = useOverlay()

@@ -14,5 +14,5 @@ run = "bun install"
 run = "bun run lint-staged"
 
 [tools]
-bun = "1.2"
+bun = "latest"
 node = "latest"
