@@ -50,6 +50,12 @@ export function useConfigSections() {
                 },
                 {
                   type: 'select',
+                  key: 'jobTags',
+                  label: '岗位标签',
+                  help: '匹配职位卡片上的技能、经验和学历标签，忽略大小写和空白。任一标签包含任一关键词即命中，未填写关键词时不筛选。',
+                },
+                {
+                  type: 'select',
                   key: 'jobContent',
                   label: '工作内容',
                   help: "不区分大小写,自动移除空格. 会自动检测上文(不是,不,无需),下文(系统,工具),例子：[外包,上门,销售,驾照], 排除: '外包岗位', 不排除: '不是外包'|'销售系统'",

@@ -30,6 +30,7 @@ export const bossWorkflow = defineTaskWorkflow<BossHelperCtx, BoosJobData>(
   tasks.SameCompanyFilter(), // 相同公司过滤
   tasks.SameHrFilter(), // 相同hr过滤
   tasks.jobTitle(), // 岗位名筛选
+  tasks.jobTags(), // 岗位标签筛选
   tasks.company(), // 公司名筛选
   tasks.salaryRange(), // 薪资筛选
   tasks.companySizeRange(), // 公司规模筛选

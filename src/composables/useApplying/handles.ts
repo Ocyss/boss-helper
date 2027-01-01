@@ -167,6 +167,22 @@ export class TaskRegistry<C extends HelperContext<C, T, S>, T, S = {}> {
     }
   })
 
+  jobTags = defineTaskHandler<C, T, S>('岗位标签', (ctx) => {
+    const filter = ctx.helper.conf.formData.jobTags
+    if (!filter.enable) return
+    const keywords = filter.value.map(normalizeFilterText).filter(Boolean)
+    if (!keywords.length) return
+
+    return async (_ctx, { jobData }) => {
+      const tags = [...(jobData.skills ?? []), ...(jobData.jobLabels ?? [])]
+        .filter(Boolean)
+        .map(normalizeFilterText)
+      const match = keywords.find((keyword) => tags.some((tag) => tag.includes(keyword)))
+      if (filter.include && !match) return taskResult.skip('岗位标签不包含关键词')
+      if (!filter.include && match) return taskResult.skip(`岗位标签含有排除关键词 [${match}]`)
+    }
+  })
+
   goldHunterFilter = defineTaskHandler<C, T, S>('猎头过滤', (ctx) => {
     if (!ctx.helper.conf.formData.goldHunterFilter.value) {
       return
