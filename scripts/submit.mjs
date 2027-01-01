@@ -25,8 +25,16 @@ for (let index = 0; index < flags.length; index++) {
     process.exit(1)
   }
 }
+// GitHub Secrets pastes raw `\n` from service account JSON without unescaping.
+const env = { ...process.env }
+if (env.CHROME_SERVICE_ACCOUNT_PRIVATE_KEY?.includes('\\n')) {
+  env.CHROME_SERVICE_ACCOUNT_PRIVATE_KEY = env.CHROME_SERVICE_ACCOUNT_PRIVATE_KEY.replaceAll(
+    '\\n',
+    '\n',
+  )
+}
 // Use the installed WXT; do not download a different CLI through bunx.
 const cli = fileURLToPath(new URL('../node_modules/wxt/bin/wxt.mjs', import.meta.url))
-const result = spawnSync(process.execPath, [cli, 'submit', ...flags], { stdio: 'inherit' })
+const result = spawnSync(process.execPath, [cli, 'submit', ...flags], { stdio: 'inherit', env })
 if (result.error) console.error(result.error.message)
 process.exit(result.status ?? 1)

@@ -6,6 +6,11 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      force_release:
+        description: '强制发布当前版本号（用于补发 Release / 商店提审）'
+        type: boolean
+        default: true
 
 concurrency:
   group: release-${{ github.ref }}
@@ -31,7 +36,18 @@ jobs:
         id: check
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+          EVENT_NAME: ${{ github.event_name }}
+          FORCE_RELEASE: ${{ inputs.force_release }}
         run: |
+          if [ "$EVENT_NAME" = "workflow_dispatch" ] && [ "$FORCE_RELEASE" = "true" ]; then
+            out=$(GITHUB_OUTPUT="" node scripts/check-version.mjs)
+            version=$(printf '%s\n' "$out" | awk -F= '$1 == "version" { print $2 }')
+            echo "version=$version"
+            echo "release=true"
+            echo "version=$version" >> "$GITHUB_OUTPUT"
+            echo "release=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
           base="$BASE_SHA"
           if [ -z "$base" ] || [[ "$base" =~ ^0+$ ]]; then
             base=$(git rev-parse HEAD^)
@@ -42,7 +58,7 @@ jobs:
         env:
           VERSION: ${{ steps.check.outputs.version }}
         run: |
-          tag="v$VERSION"
+          tag="$VERSION"
           if git rev-parse --verify "refs/tags/$tag" >/dev/null 2>&1; then
             test "$(git rev-list -n 1 "$tag")" = "$GITHUB_SHA" || {
               echo "Tag $tag already belongs to another commit"
@@ -89,6 +105,7 @@ jobs:
           path: |
             .output/*-${{ matrix.browser }}.zip
             .output/*-sources.zip
+          include-hidden-files: true
           if-no-files-found: error
 
   release:
@@ -109,9 +126,9 @@ jobs:
       - name: Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v${{ needs.version.outputs.version }}
+          tag_name: ${{ needs.version.outputs.version }}
           target_commitish: ${{ github.sha }}
-          name: v${{ needs.version.outputs.version }}
+          name: ${{ needs.version.outputs.version }}
           generate_release_notes: true
           make_latest: true
           fail_on_unmatched_files: true
@@ -129,34 +146,74 @@ jobs:
       matrix:
         browser: [chrome, edge, firefox]
     steps:
-      - uses: actions/checkout@v5
+      - name: Check credentials for ${{ matrix.browser }}
+        id: creds
+        env:
+          BROWSER: ${{ matrix.browser }}
+          CHROME_PUBLISHER_ID: ${{ secrets.CHROME_PUBLISHER_ID }}
+          CHROME_SERVICE_ACCOUNT_CLIENT_EMAIL: ${{ secrets.CHROME_SERVICE_ACCOUNT_CLIENT_EMAIL }}
+          CHROME_SERVICE_ACCOUNT_PRIVATE_KEY: ${{ secrets.CHROME_SERVICE_ACCOUNT_PRIVATE_KEY }}
+          EDGE_PRODUCT_ID: ${{ secrets.EDGE_PRODUCT_ID }}
+          EDGE_CLIENT_ID: ${{ secrets.EDGE_CLIENT_ID }}
+          EDGE_API_KEY: ${{ secrets.EDGE_API_KEY }}
+          FIREFOX_JWT_ISSUER: ${{ secrets.FIREFOX_JWT_ISSUER }}
+          FIREFOX_JWT_SECRET: ${{ secrets.FIREFOX_JWT_SECRET }}
+        run: |
+          missing=""
+          case "$BROWSER" in
+            chrome)
+              [ -z "$CHROME_PUBLISHER_ID" ] && missing="$missing CHROME_PUBLISHER_ID"
+              [ -z "$CHROME_SERVICE_ACCOUNT_CLIENT_EMAIL" ] && missing="$missing CHROME_SERVICE_ACCOUNT_CLIENT_EMAIL"
+              [ -z "$CHROME_SERVICE_ACCOUNT_PRIVATE_KEY" ] && missing="$missing CHROME_SERVICE_ACCOUNT_PRIVATE_KEY"
+              ;;
+            edge)
+              [ -z "$EDGE_PRODUCT_ID" ] && missing="$missing EDGE_PRODUCT_ID"
+              [ -z "$EDGE_CLIENT_ID" ] && missing="$missing EDGE_CLIENT_ID"
+              [ -z "$EDGE_API_KEY" ] && missing="$missing EDGE_API_KEY"
+              ;;
+            firefox)
+              [ -z "$FIREFOX_JWT_ISSUER" ] && missing="$missing FIREFOX_JWT_ISSUER"
+              [ -z "$FIREFOX_JWT_SECRET" ] && missing="$missing FIREFOX_JWT_SECRET"
+              ;;
+          esac
+          if [ -n "$missing" ]; then
+            echo "::notice::跳过 $BROWSER 商店提交，缺少 Secrets:$missing"
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          fi
+      - if: steps.creds.outputs.ready == 'true'
+        uses: actions/checkout@v5
         with:
           submodules: recursive
-      - uses: actions/setup-node@v5
+      - if: steps.creds.outputs.ready == 'true'
+        uses: actions/setup-node@v5
         with:
           node-version: '24'
-      - uses: oven-sh/setup-bun@v2
-        with:
-          bun-version: '1.4.4'
-      - run: bun install --frozen-lockfile
-      - uses: actions/download-artifact@v4
+      - if: steps.creds.outputs.ready == 'true'
+        uses: oven-sh/setup-bun@v2
+      - if: steps.creds.outputs.ready == 'true'
+        run: bun install --frozen-lockfile
+      - if: steps.creds.outputs.ready == 'true'
+        uses: actions/download-artifact@v4
         with:
           name: boss-helper-${{ matrix.browser }}
           path: .output
       - name: Authenticate and submit to ${{ matrix.browser }}
+        if: steps.creds.outputs.ready == 'true'
         env:
-          CHROME_API_VERSION: v1.1
-          CHROME_EXTENSION_ID: ogkmgjbagackkdlcibcailacnncgonbn
-          CHROME_CLIENT_ID: ${{ secrets.CHROME_CLIENT_ID }}
-          CHROME_CLIENT_SECRET: ${{ secrets.CHROME_CLIENT_SECRET }}
-          CHROME_REFRESH_TOKEN: ${{ secrets.CHROME_REFRESH_TOKEN }}
+          CHROME_API_VERSION: v2
+          CHROME_EXTENSION_ID: ${{ secrets.CHROME_EXTENSION_ID || 'ogkmgjbagackkdlcibcailacnncgonbn' }}
+          CHROME_PUBLISHER_ID: ${{ secrets.CHROME_PUBLISHER_ID }}
+          CHROME_SERVICE_ACCOUNT_CLIENT_EMAIL: ${{ secrets.CHROME_SERVICE_ACCOUNT_CLIENT_EMAIL }}
+          CHROME_SERVICE_ACCOUNT_PRIVATE_KEY: ${{ secrets.CHROME_SERVICE_ACCOUNT_PRIVATE_KEY }}
           EDGE_PRODUCT_ID: ${{ secrets.EDGE_PRODUCT_ID }}
           EDGE_CLIENT_ID: ${{ secrets.EDGE_CLIENT_ID }}
           EDGE_API_KEY: ${{ secrets.EDGE_API_KEY }}
-          FIREFOX_EXTENSION_ID: '2898062'
+          FIREFOX_EXTENSION_ID: ${{ secrets.FIREFOX_EXTENSION_ID || '2898062' }}
           FIREFOX_JWT_ISSUER: ${{ secrets.FIREFOX_JWT_ISSUER }}
           FIREFOX_JWT_SECRET: ${{ secrets.FIREFOX_JWT_SECRET }}
-          FIREFOX_CHANNEL: listed
+          FIREFOX_CHANNEL: ${{ secrets.FIREFOX_CHANNEL || 'listed' }}
         run: |
           bun run submit ${{ matrix.browser }} --dry-run
           bun run submit ${{ matrix.browser }}
