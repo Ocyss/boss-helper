@@ -66,6 +66,8 @@ function gotoAmapDevSetting() {
           <span v-pre>驾车时间: {{ amap.drivingDuration }}分钟</span>
           <span v-pre>步行距离: {{ amap.walkingDistance }}km</span>
           <span v-pre>步行时间: {{ amap.walkingDuration }}分钟</span>
+          <span v-pre>公交/地铁距离: {{ amap.transitDistance }}km</span>
+          <span v-pre>公交/地铁时间: {{ amap.transitDuration }}分钟</span>
         </div>
       </template>
     </Alert>
@@ -138,6 +140,37 @@ function gotoAmapDevSetting() {
             :step="30"
           />
 
+          <UBadge label="分钟" />
+        </UFieldGroup>
+      </UFormField>
+
+      <UFormField
+        label="公交/地铁距离"
+        data-help="公交/地铁距离, 为0禁用，包含步行路段，策略为'最快捷', 单位: km"
+      >
+        <UFieldGroup>
+          <UInputNumber
+            v-model="conf.formData.amap.transitDistance"
+            :precision="1"
+            :max="1000"
+            :min="0"
+            :step="1"
+          />
+          <UBadge label="km" />
+        </UFieldGroup>
+      </UFormField>
+      <UFormField
+        label="公交/地铁时间"
+        data-help="公交/地铁时间, 为0禁用，根据当前时间的高德公交路径规划计算，策略为'最快捷', 单位: 分钟"
+      >
+        <UFieldGroup>
+          <UInputNumber
+            v-model="conf.formData.amap.transitDuration"
+            :precision="2"
+            :max="1440"
+            :min="0"
+            :step="30"
+          />
           <UBadge label="分钟" />
         </UFieldGroup>
       </UFormField>

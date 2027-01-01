@@ -46,6 +46,32 @@ export interface AmapDistance {
     duration: string
   }>
 }
+export interface AmapTransit {
+  status: string
+  info: string
+  infocode: string
+  count: string
+  route?: {
+    distance: string
+    transits?: Array<{
+      distance: string
+      duration: string
+    }>
+  }
+}
+export interface AmapRegeo {
+  status: string
+  info: string
+  infocode: string
+  regeocode?: {
+    addressComponent: {
+      city: string | Array<any>
+      province: string
+      citycode: string
+      adcode: string
+    }
+  }
+}
 
 export async function amapGeocode(
   address: string,
@@ -82,19 +108,85 @@ function extractResult(res: AmapDistance | AmapError) {
   return { ok: false, distance: 0, duration: 0 }
 }
 
-export async function amapDistance(destination: string) {
+async function fetchRegeo(location: string, key: string): Promise<AmapRegeo | AmapError> {
+  return fetch(
+    `https://restapi.amap.com/v3/geocode/regeo?location=${location}&output=JSON&Key=${key}`,
+  ).then((r) => r.json())
+}
+
+function getCityName(res: AmapRegeo | AmapError) {
+  if (res.status !== '1' || !('regeocode' in res) || !res.regeocode) {
+    return ''
+  }
+  const component = res.regeocode.addressComponent
+  const city = Array.isArray(component.city) ? '' : component.city
+  return city || component.province || component.citycode || component.adcode || ''
+}
+
+async function fetchTransit(
+  origin: string,
+  destination: string,
+  city: string,
+  cityd: string,
+  key: string,
+): Promise<AmapTransit | AmapError> {
+  return fetch(
+    `https://restapi.amap.com/v3/direction/transit/integrated?origin=${origin}&destination=${destination}&city=${city}&cityd=${cityd}&strategy=0&nightflag=0&output=JSON&Key=${key}`,
+  ).then((r) => r.json())
+}
+
+function extractTransitResult(res: AmapTransit | AmapError) {
+  if (res.status === '1' && 'route' in res && res.route?.transits?.length) {
+    const transit = res.route.transits[0]
+    return {
+      ok: true,
+      distance: Number(transit?.distance ?? 0),
+      duration: Number(transit?.duration ?? 0),
+    }
+  }
+  return { ok: false, distance: 0, duration: 0 }
+}
+
+export async function amapTransit(destination: string, destinationCity = '') {
   const { formData } = useConf()
   const { origins, key } = formData.amap
 
-  const [res0, res1, res3] = await Promise.all([
+  let originCity = ''
+  try {
+    originCity = getCityName(await fetchRegeo(origins, key))
+  } catch {
+    // 逆地理编码失败时回退使用终点城市
+  }
+  const city = originCity || destinationCity
+  const cityd = destinationCity || originCity
+  if (!city || !cityd) {
+    return { ok: false, distance: 0, duration: 0 }
+  }
+  try {
+    return extractTransitResult(await fetchTransit(origins, destination, city, cityd, key))
+  } catch {
+    return { ok: false, distance: 0, duration: 0 }
+  }
+}
+
+export async function amapDistance(destination: string, destinationCity = '') {
+  const { formData } = useConf()
+  const { origins, key, transitDistance, transitDuration } = formData.amap
+  const enableTransit = transitDistance > 0 || transitDuration > 0
+
+  const [res0, res1, res3, resTransit] = await Promise.all([
     fetchDistance(origins, destination, 0, key),
     fetchDistance(origins, destination, 1, key),
     fetchDistance(origins, destination, 3, key),
+    enableTransit
+      ? amapTransit(destination, destinationCity)
+      : Promise.resolve({ ok: false, distance: 0, duration: 0 }),
   ])
 
   return {
     straight: extractResult(res0),
     driving: extractResult(res1),
     walking: extractResult(res3),
+    transit: resTransit,
   }
 }

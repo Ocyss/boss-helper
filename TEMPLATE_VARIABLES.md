@@ -121,6 +121,9 @@
 | `{{state.amap.distance.walking.ok}}`        | 步行查询是否成功                                   |
 | `{{state.amap.distance.walking.distance}}`  | 步行距离，米                                       |
 | `{{state.amap.distance.walking.duration}}`  | 步行耗时，秒                                       |
+| `{{state.amap.distance.transit.ok}}`        | 公交/地铁查询是否成功                              |
+| `{{state.amap.distance.transit.distance}}`  | 公交/地铁距离，米，包含步行路段                    |
+| `{{state.amap.distance.transit.duration}}`  | 公交/地铁耗时，秒                                  |
 
 单项查询失败时 `ok` 为 `false`，距离和时间为 `0`；不要把失败结果理解为无需通勤。成功响应缺少数值时也可能得到 `NaN`。
 
@@ -299,6 +302,9 @@ state    工作流中间结果
 步行查询成功：{{state.amap.distance.walking.ok}}
 步行距离：{{state.amap.distance.walking.distance}}
 步行耗时：{{state.amap.distance.walking.duration}}
+公交/地铁查询成功：{{state.amap.distance.transit.ok}}
+公交/地铁距离：{{state.amap.distance.transit.distance}}
+公交/地铁耗时：{{state.amap.distance.transit.duration}}
 ```
 
 这里的单位换算或缺失处理是要求 AI 理解的文字指令，不是模板引擎执行的计算。
