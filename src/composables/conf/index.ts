@@ -136,6 +136,13 @@ const FROM_VERSION: [string, (from: Partial<FormData>) => Partial<FormData>][] =
       return from
     },
   ],
+  [
+    '20270101',
+    (from) => {
+      from.jobTags ??= jsonClone(defaultFormData.jobTags)
+      return from
+    },
+  ],
 ]
 
 export const useConf = () => {

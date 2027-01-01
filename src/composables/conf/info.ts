@@ -14,6 +14,12 @@ export const defaultFormData: FormData = {
     options: [],
     enable: false,
   },
+  jobTags: {
+    include: true,
+    value: [],
+    options: [],
+    enable: false,
+  },
   jobContent: {
     include: false,
     value: [],
@@ -181,5 +187,5 @@ export const defaultFormData: FormData = {
   delayDeliveryInterval: 5,
   delayDeliveryPageNext: 60,
 
-  version: '20260718',
+  version: '20270101',
 }
